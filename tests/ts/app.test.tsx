@@ -2,6 +2,7 @@ import { afterEach, expect, spyOn, test } from "bun:test";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { Box } from "ink";
 import { cleanup, render } from "ink-testing-library";
 import { demoStates } from "../../src/data/demo.ts";
 import { App } from "../../src/tui/app.tsx";
@@ -46,13 +47,44 @@ test("keyboard state, board-local search and complete details", async () => {
   expect(app.lastFrame()).toContain("Qwen3.5");
 });
 
-test("reset calendar toggles to a status table", async () => {
-  const app = render(<App demo mouse={false} initialBoard={6} initialData={demoStates()} />);
-  await frameUntil(app, "calendar");
+test("clicking the visible seventh tab opens Resets on a narrow terminal", async () => {
+  const app = render(<Box />);
+  Object.defineProperties(app.stdout, {
+    isTTY: { value: true },
+    columns: { value: 36 },
+    rows: { value: 8 },
+  });
+  app.rerender(<App demo initialData={demoStates()} />);
+  await frameUntil(app, " 1 AA ");
+  const tabs = app.lastFrame()?.split("\n")[0] ?? "";
+  expect(tabs).toContain(" 7");
+  app.stdin.write(`\x1b[<0;${tabs.indexOf(" 7") + 2};1M`);
+  await frameUntil(app, "Codex Resets");
+});
+
+test("the chart hint switches back to table", async () => {
+  const app = render(<App demo mouse={false} initialData={demoStates()} />);
+  await frameUntil(app, "Intelligence ↓ · table");
+  expect(app.lastFrame()).toContain("m chart");
   await Bun.sleep(20);
   app.stdin.write("m");
-  await frameUntil(app, "table");
+  await frameUntil(app, "Intelligence ↓ · chart");
+  expect(app.lastFrame()).toContain("m table");
+});
+
+test("reset calendar toggles to a status table and back", async () => {
+  const app = render(<App demo mouse={false} initialBoard={6} initialData={demoStates()} />);
+  await frameUntil(app, "Announced UTC ↓ · calendar");
+  expect(app.lastFrame()).toContain("m table");
+  await Bun.sleep(20);
+  app.stdin.write("m");
+  await frameUntil(app, "Announced UTC ↓ · table");
+  expect(app.lastFrame()).toContain("Status");
   expect(app.lastFrame()).toContain("likely");
+  expect(app.lastFrame()).toContain("m calendar");
+  app.stdin.write("m");
+  await frameUntil(app, "Announced UTC ↓ · calendar");
+  expect(app.lastFrame()).toContain("m table");
 });
 
 test("a fresh full snapshot clears the earlier rate-limit and partial-history warning", async () => {

@@ -644,6 +644,26 @@ function Calendar({
   );
 }
 
+export function screenTabs(width: number, active: number, states: BoardStates, frame: number) {
+  const spinner = SPINNER[frame % SPINNER.length] ?? "·";
+  const loading = BOARDS.filter((b) => states[b.id].loading).length;
+  const failed = BOARDS.filter((b) => states[b.id].error).length;
+  const health: Part = loading
+    ? { text: `${spinner} ${loading} loading`, color: ACCENT }
+    : failed
+      ? { text: `✕ ${failed} failed`, color: "red" }
+      : { text: `● ${BOARDS.length}/${BOARDS.length} ready`, color: MUTED };
+  const reserve = widthOf(health.text) + 2;
+  const tabs = tabBar(width, active, BOARDS, reserve);
+  const last = tabs.items.at(-1);
+  const room = width - (last ? last.x + widthOf(last.text) : 0);
+  return {
+    tabs,
+    spinner,
+    health: room >= reserve ? { ...health, text: fit(`${health.text} `, room, true) } : undefined,
+  };
+}
+
 export interface ScreenProps {
   width: number;
   height: number;
@@ -689,21 +709,11 @@ export function Screen({
   const detailWidth = panel ? 0 : detailPaneWidth(width, height);
   const mainWidth = width - detailWidth;
   const column = board.columns.find((column) => column.key === state.sort);
-  const spinner = SPINNER[frame % SPINNER.length] ?? "·";
-  const mode =
-    panel || (state.view === "chart" ? (board.id === "resets" ? "calendar" : "chart") : "table");
+  const { tabs, spinner, health } = screenTabs(width, active, states, frame);
+  const chartLabel = board.id === "resets" ? "calendar" : "chart";
+  const mode = panel || (state.view === "chart" ? chartLabel : "table");
 
   // Tab bar: brand, numbered tabs and source health.
-  const loading = BOARDS.filter((b) => states[b.id].loading).length;
-  const failed = BOARDS.filter((b) => states[b.id].error).length;
-  const health: Part = loading
-    ? { text: `${spinner} ${loading} loading`, color: ACCENT }
-    : failed
-      ? { text: `✕ ${failed} failed`, color: "red" }
-      : { text: `● ${BOARDS.length}/${BOARDS.length} ready`, color: MUTED };
-  const tabs = tabBar(width, active, BOARDS, widthOf(health.text) + 1);
-  const tabsEnd = tabs.items.at(-1);
-  const used = tabsEnd ? tabsEnd.x + widthOf(tabsEnd.text) : 0;
   const tabLine: Line = [
     ...(tabs.brand ? [{ text: BRAND, color: ACCENT, bold: true }, { text: " " }] : []),
     ...tabs.items.map((item): Part => {
@@ -712,9 +722,7 @@ export function Screen({
         ? { text: item.text, color: ON_ACCENT, bg: ACCENT, bold: true }
         : { text: item.text, color: state.error ? "red" : state.loading ? RULE : MUTED };
     }),
-    ...(width - used >= widthOf(health.text) + 2
-      ? [{ ...health, text: fit(`${health.text} `, width - used, true) }]
-      : []),
+    ...(health ? [health] : []),
   ];
 
   // Board title rule: label, description, then status, count, sort and view.
@@ -781,7 +789,7 @@ export function Screen({
           ["?", "help"],
           ["q", "quit"],
           ...(board.chart
-            ? [["m", board.id === "resets" ? "calendar" : "chart"] as [string, string]]
+            ? [["m", state.view === "table" ? chartLabel : "table"] as [string, string]]
             : []),
           ["Enter", "details"],
           ["r", "reload"],

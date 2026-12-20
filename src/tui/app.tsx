@@ -9,10 +9,9 @@ import {
   detailPaneWidth,
   listGeometry,
   metricPositions,
-  tabBar,
   tableLayout,
 } from "./layout.ts";
-import { detailLines, helpLines, Screen, SPINNER } from "./screen.tsx";
+import { detailLines, helpLines, Screen, SPINNER, screenTabs } from "./screen.tsx";
 import {
   type BoardState,
   type BoardStates,
@@ -257,7 +256,8 @@ export function App({ initialData, initialBoard = 0, mouse = true, demo = false 
       return;
     }
     if (event.y === 0) {
-      const item = tabBar(width, active, BOARDS).items.find(
+      const { tabs } = screenTabs(width, active, states, frame);
+      const item = tabs.items.find(
         (item) => event.x >= item.x && event.x < item.x + Bun.stringWidth(item.text),
       );
       if (item) switchBoard(item.index);

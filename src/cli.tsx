@@ -20,7 +20,7 @@ Usage: llmpk [options]
   --version         Print version
   --help            Print this help
 
-In app: 1-7 boards · j/k rows · / search · m chart · Enter details · ? help · q quit
+In app: 1-7 boards · j/k rows · / search · m switch view · Enter details · ? help · q quit
 `;
 
 async function main() {

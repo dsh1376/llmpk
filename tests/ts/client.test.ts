@@ -5,6 +5,35 @@ import { join } from "node:path";
 import { fetchText, loadBoard } from "../../src/data/client.ts";
 
 describe("network boundary", () => {
+  test("AA retains model variants and joins their shared release from navigation", async () => {
+    const release = { slug: "minimax-m4", name: "MiniMax-M4" };
+    const model = { id: "max", release, name: "MiniMax-M4 (Max)", contextWindowTokens: 1000000 };
+    const initialModels = [
+      { ...model, outputSpeed: 78.06 },
+      { ...model, id: "low", name: "MiniMax-M4 (Low)" },
+    ];
+    const stream = JSON.stringify({ initialModels });
+    const page = `<link href="/api/nav" as="fetch"><script>self.__next_f.push([1,${JSON.stringify(stream)}])</script>`;
+    const request = async (url: string) =>
+      url === "https://artificialanalysis.ai/api/nav"
+        ? Response.json({ releases: [{ ...release, releaseDate: "2026-10-01" }] })
+        : new Response(page);
+    const { rows } = await loadBoard("aa", undefined, { request });
+    expect(rows.map((row) => row.id)).toEqual(["max", "low"]);
+    expect(rows.map((row) => row.metrics.speed)).toEqual([78.06, null]);
+    for (const row of rows) {
+      expect(row.url).toBe("https://artificialanalysis.ai/models/minimax-m4");
+      expect(row.fields.Released).toBe("2026-10-01");
+    }
+    const partial = await loadBoard("aa", undefined, {
+      request: async (url) =>
+        url.endsWith("/api/nav") ? new Response(null, { status: 403 }) : request(url),
+    });
+    expect(partial.warning).toContain("403");
+    expect(partial.rows[0]?.fields.Released).toBe("-");
+    expect(partial.rows).toHaveLength(2);
+  });
+
   test("429 retains full history and persists the server cooldown across reloads", async () => {
     const directory = await mkdtemp(join(tmpdir(), "llmpk-429-test-"));
     try {

@@ -39,6 +39,16 @@ test("narrow tab bar keeps every board number and the active label", () => {
   expect(output.split("\n")[0]).toContain(" 4 Tracker ");
 });
 
+test("the brand never displaces source health at the width boundary", () => {
+  for (const width of [43, 44, 45]) {
+    const output = renderToString(
+      <Screen width={width} height={8} active={0} states={demoStates()} />,
+      { columns: width },
+    );
+    expect(output.split("\n")[0]).toContain("7/7 ready");
+  }
+});
+
 test("header sort hit regions match the rendered metric columns", () => {
   const states = demoStates();
   for (const width of [80, 160, 220]) {

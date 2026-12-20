@@ -108,7 +108,7 @@ Press a metric key to sort. Press it again to reverse. Cost, time, tokens and fl
 
 | Key | Action |
 |-----|--------|
-| `m` | Table / chart on boards 1-3; calendar / table on Resets |
+| `m` | Switch between table and chart on boards 1-3 or calendar and table on Resets. The footer names the next view. |
 | `z` | Toggle compact column spacing |
 | `/` | Edit the active board's filter |
 | `Backspace` | Delete a filter character |
@@ -139,7 +139,7 @@ The reset API allows one full-history read per 10 minutes. Successful parsed res
 
 `src/data/client.ts` fetches all boards asynchronously with Bun's native `fetch`. Each request has a 20-second timeout. Network faults and 5xx responses get up to two retries, after one and two seconds. Parse errors and 4xx responses are reported without retrying.
 
-The AA page embeds React Server Component chunks in `self.__next_f.push` calls. The parser joins those chunks, scans balanced JSON values, and joins model release dates. Slopalytics supplies a hashed JavaScript bundle; llmpk parses only its restricted model-data literal syntax and never executes the downloaded bundle. Other sources use JSON.
+The AA page embeds React Server Component chunks in `self.__next_f.push` calls. The parser reads `initialModels` and keeps each model ID separate. Variants share a release URL and a date from [AA navigation](https://artificialanalysis.ai/api/nav). Older pages include release dates in `modelsAndReleases`. Slopalytics supplies a hashed JavaScript bundle; llmpk parses only its restricted model-data literal syntax and never executes the downloaded bundle. Other sources use JSON.
 
 React manages view state; Ink renders terminal components and Yoga handles layout. Only the visible table/chart rows render. Reloads keep the selected row by ID. Source-shape errors appear on the affected board.
 

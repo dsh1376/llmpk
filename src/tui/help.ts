@@ -26,7 +26,7 @@ export const HELP: HelpSection[] = [
       ["/", "Edit this board's filter"],
       ["Enter  Esc", "Finish editing"],
       ["Ctrl-U", "Clear filter"],
-      ["m", "Table / chart, or calendar"],
+      ["m", "Switch table and chart (Resets uses a calendar)"],
       ["z", "Compact columns"],
       ["Enter", "Full details, at every terminal size"],
       ["r", "Reload current board"],

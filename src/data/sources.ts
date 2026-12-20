@@ -38,8 +38,8 @@ const date = (value: unknown, allowOffset = true): number | null => {
   const epoch = Date.parse(text);
   return Number.isFinite(epoch) ? epoch : null;
 };
-const utc = (value: unknown) => {
-  const epoch = date(value);
+const utc = (value: unknown, allowOffset = true) => {
+  const epoch = date(value, allowOffset);
   return epoch === null ? "-" : `${formatValue(epoch, "date")} UTC`;
 };
 const money = (value: number | null) => formatValue(value, "money");
@@ -49,29 +49,32 @@ const color = (value: unknown) => (/^#[\da-f]{6}$/i.test(str(value)) ? str(value
 const metrics = (data: ObjectData, keys: Record<string, string>) =>
   Object.fromEntries(Object.entries(keys).map(([key, source]) => [key, num(data[source])]));
 
-function aa(body: string): Row[] {
+function aa(body: string, navigation?: string): Row[] {
   const stream = extractStream(body);
-  const dates = new Map<string, string>();
-  try {
-    const table = obj(JSON.parse(afterKey(stream, "modelsAndReleases", "{")));
-    const releases = new Map(
-      arr(table.releases).map((v) => {
-        const r = obj(v);
-        return [str(r.slug), str(r.releaseDate)];
-      }),
-    );
-    for (const value of arr(table.models)) {
-      const model = obj(value);
-      const released = releases.get(str(model.releaseSlug));
-      if (released) dates.set(str(model.slug), released);
-    }
-  } catch {
-    /* Releases are optional metadata; leaderboard fields remain strict. */
+  const current = /"initialModels"\s*:/.test(stream);
+  const models = current
+    ? arr(JSON.parse(afterKey(stream, "initialModels", "[")))
+    : objectsWith(stream, "contextWindowTokens");
+  const table = /"modelsAndReleases"\s*:/.test(stream)
+    ? obj(JSON.parse(afterKey(stream, "modelsAndReleases", "{")))
+    : obj(navigation ? JSON.parse(navigation) : null);
+  const dates = new Map(
+    arr(table.releases).map((v) => {
+      const release = obj(v);
+      return [str(release.slug), str(release.releaseDate)];
+    }),
+  );
+  for (const value of arr(table.models)) {
+    const model = obj(value);
+    const released = dates.get(str(model.releaseSlug));
+    if (released) dates.set(str(model.slug), released);
   }
   const seen = new Set<string>();
-  return objectsWith(stream, "contextWindowTokens").flatMap((value) => {
+  return models.flatMap((value) => {
     const r = obj(value);
-    const id = str(r.slug);
+    // Several effort variants can share a release and its public URL.
+    const id = str(current ? r.id : r.slug);
+    const slug = current ? str(obj(r.release).slug) : id;
     const input = num(r.price1mInputTokens);
     const output = num(r.price1mOutputTokens);
     const hit = num(r.cacheHitPrice);
@@ -91,7 +94,7 @@ function aa(body: string): Row[] {
       metrics: {
         ...metrics(r, {
           intelligence: "intelligenceIndex",
-          speed: "medianOutputTokensPerSecond",
+          speed: current ? "outputSpeed" : "medianOutputTokensPerSecond",
           context: "contextWindowTokens",
         }),
         price: blend,
@@ -103,10 +106,10 @@ function aa(body: string): Row[] {
         "Cache hit /M": money(hit),
         "Cache write /M": money(write),
         "No cache 3:1 /M": money(uncached),
-        Released: dates.get(id) || "-",
+        Released: dates.get(slug) || "-",
         Weights: weights === null ? "-" : weights ? "Open" : "Closed",
       },
-      url: `https://artificialanalysis.ai/models/${encodeURIComponent(id)}`,
+      url: slug ? `https://artificialanalysis.ai/models/${encodeURIComponent(slug)}` : undefined,
     };
     if (!id || seen.has(id)) return [];
     seen.add(id);
@@ -252,7 +255,7 @@ function tracker(body: string): Row[] {
           posts: arr(r.postIds).length,
           events: arr(r.eventIds).length,
         },
-        fields: { Stage: str(r.stage).trim() || "unknown", "Last seen": utc(r.lastSeenAt) },
+        fields: { Stage: str(r.stage).trim() || "unknown", "Last seen": utc(r.lastSeenAt, false) },
         url:
           path.startsWith("/") && !path.startsWith("//")
             ? `https://live.aitracker.bot${path}`
@@ -267,9 +270,10 @@ function newsRow(value: unknown, index: number, section?: string, reportDate?: s
   const title = str(r.title);
   if (!title.trim()) return [];
   const links = obj(r.links);
+  const url = first(links.aihot, links.original);
   return [
     {
-      id: str(r.id) || `news-${index}`,
+      id: str(r.id) || url || `news-${index}`,
       name: title,
       provider: str(obj(r.source).name) || "AIHOT",
       metrics: {
@@ -289,7 +293,7 @@ function newsRow(value: unknown, index: number, section?: string, reportDate?: s
         "AIHOT URL": str(links.aihot) || "-",
       },
       summary: str(r.summary) || undefined,
-      url: first(links.aihot, links.original) || undefined,
+      url: url || undefined,
     },
   ];
 }
@@ -302,6 +306,11 @@ function resets(body: string): Row[] {
     const r = obj(value);
     const presentation = obj(r.presentation);
     const posts = arr(r.posts).map(obj);
+    if (
+      !first(r.id, r.type, r.createdAt, r.confirmedAt, presentation.status, r.status) &&
+      !posts.length
+    )
+      throw new Error("unrecognized reset event");
     const post = posts[0] ?? {};
     const schedule = obj(r.schedule);
     const status = first(presentation.status, r.status) || "unknown";
@@ -364,11 +373,11 @@ function resets(body: string): Row[] {
   });
 }
 
-export function parseSource(id: BoardId, body: string): Row[] {
+export function parseSource(id: BoardId, body: string, aaNavigation?: string): Row[] {
   let rows: Row[];
   switch (id) {
     case "aa":
-      rows = aa(body);
+      rows = aa(body, aaNavigation);
       break;
     case "slop":
       rows = slop(body);

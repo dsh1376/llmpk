@@ -263,6 +263,20 @@ export async function loadBoard(
     if (!path) throw new Error("no app bundle linked from slopalytics.com");
     body = await fetchText(new URL(path, board.url).href, signal, options.request);
   }
+  if (id === "aa" && body.includes("/api/nav")) {
+    let navigation: string;
+    try {
+      navigation = await fetchText(new URL("/api/nav", board.url).href, signal, options.request);
+    } catch (error) {
+      signal?.throwIfAborted();
+      return {
+        rows: parseSource(id, body),
+        cached: false,
+        warning: `Release dates unavailable: ${error instanceof Error ? error.message : String(error)}`,
+      };
+    }
+    return { rows: parseSource(id, body, navigation), cached: false };
+  }
   const rows = parseSource(id, body);
   return { rows, cached: false };
 }

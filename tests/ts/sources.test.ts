@@ -4,6 +4,31 @@ import { parseSource } from "../../src/data/sources.ts";
 const fixture = (name: string) => Bun.file(new URL(`../fixtures/${name}`, import.meta.url)).text();
 
 describe("source parity", () => {
+  test("Tracker rejects offsets in both the table and details", () => {
+    const [row] = parseSource(
+      "tracker",
+      JSON.stringify({ pages: [{ model: "X", lastSeenAt: "2026-10-22T10:00:00+08:00" }] }),
+    );
+    expect(row?.metrics.published).toBeNull();
+    expect(row?.fields["Last seen"]).toBe("-");
+  });
+
+  test("Resets rejects empty events before caching the history", () => {
+    for (const event of [null, {}, { unrelated: true }]) {
+      const body = JSON.stringify({ checkedAt: "x", historyFrom: "y", events: [event] });
+      expect(() => parseSource("resets", body)).toThrow("reset event");
+    }
+  });
+
+  test("Daily keeps article IDs when stories move within a section", async () => {
+    const body = await fixture("aihot_daily.json");
+    const original = parseSource("daily", body)[0];
+    const data = JSON.parse(body);
+    data.report.sections[0].items.reverse();
+    const refreshed = parseSource("daily", JSON.stringify(data));
+    expect(refreshed.find((row) => row.id === original?.id)?.url).toBe(original?.url);
+  });
+
   test("timestamps require explicit time and zone", () => {
     const tracker = parseSource(
       "tracker",
