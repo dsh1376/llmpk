@@ -10,7 +10,7 @@ import {
   tabBar,
   tableLayout,
 } from "../../src/tui/layout.ts";
-import { Screen } from "../../src/tui/screen.tsx";
+import { Screen, screenTabs } from "../../src/tui/screen.tsx";
 import { initialStates, mouseDecoder, resetStats } from "../../src/tui/state.ts";
 
 const fixtureNames = [
@@ -196,4 +196,96 @@ test("mouse parser handles split and combined SGR reports", () => {
     { button: 0, x: 11, y: 6, released: false },
     { button: 64, x: 11, y: 6, released: false },
   ]);
+});
+
+test("model comparisons keep variants distinct and show cross-metric context", () => {
+  const states = demoStates();
+  for (const view of ["table", "chart"] as const) {
+    states.slop.view = view;
+    const narrow = renderToString(<Screen width={36} height={8} active={2} states={states} />, {
+      columns: 36,
+    });
+    expect(narrow).toContain("[max]");
+    expect(narrow).toContain("[low]");
+  }
+  const frame = renderToString(<Screen width={80} height={24} active={0} states={states} />, {
+    columns: 80,
+  });
+  expect(frame.split("\n")[BODY_TOP]).toMatch(/Intel ↓.*\$\/M.*t\/s.*Cache/);
+  expect(frame).toContain("p $/M");
+  expect(frame).toContain("Claude Opus 5.5 (Max, Default Fallback)");
+});
+
+test("story lists reserve space for titles and surface the selected summary before links", () => {
+  const states = demoStates();
+  for (const width of [80, 116, 120, 160]) {
+    const frame = (active: number) =>
+      renderToString(<Screen width={width} height={24} active={active} states={states} />, {
+        columns: width,
+      });
+    const hot = frame(4);
+    for (const row of states.hot.rows) expect(hot).toContain(row.name);
+    const daily = frame(5);
+    const list = daily.split("\n").slice(3, 11);
+    expect(
+      states.daily.rows.filter((row) => list.some((line) => line.includes(row.name))).length,
+    ).toBeGreaterThanOrEqual(7);
+    expect(daily).toContain("3T");
+  }
+});
+
+test("the selected reset date stays readable with and without the full month", () => {
+  const states = demoStates();
+  for (const height of [8, 13, 16]) {
+    for (const view of ["calendar", "table"] as const) {
+      states.resets.view = view;
+      const frame = renderToString(
+        <Screen width={36} height={height} active={6} states={states} />,
+        { columns: 36 },
+      );
+      expect(frame).toContain("2026-10-23");
+      expect(frame).toContain("likely");
+    }
+  }
+});
+
+test("a finished empty board, loading and a fetch error show distinct actions", () => {
+  const states = demoStates();
+  states.aa.rows = [];
+  const frame = () =>
+    renderToString(<Screen width={36} height={8} active={0} states={states} />, { columns: 36 });
+  expect(frame()).toContain("No data");
+  expect(frame()).toContain("r reload");
+  states.aa.loading = true;
+  expect(frame()).toContain("Fetching");
+  expect(frame()).not.toContain("retry");
+  states.aa.loading = false;
+  states.aa.error = "HTTP 503";
+  expect(frame()).toContain("HTTP 503");
+  expect(frame()).toContain("r retry");
+});
+
+test("help opens on the active board's sort keys and reports panel position", () => {
+  const frame = renderToString(
+    <Screen width={80} height={12} active={1} states={demoStates()} panel="help" />,
+    { columns: 80 },
+  );
+  expect(frame).toContain("p Cost / rollout");
+  expect(frame).toContain("1–8/");
+  expect(frame).not.toContain("y copy");
+});
+
+test("a 60-column terminal names every board and keeps the tabs clickable", () => {
+  const frame = renderToString(<Screen width={60} height={12} active={2} states={demoStates()} />, {
+    columns: 60,
+  });
+  const line = frame.split("\n")[0] ?? "";
+  const { items } = screenTabs(60, 2, demoStates(), 0).tabs;
+  expect(items.map((item) => item.index)).toEqual(BOARDS.map((_, i) => i));
+  for (const [i, board] of BOARDS.entries()) {
+    expect(line).toContain(`${i + 1} ${board.short}`);
+    // Mouse hit areas start where the rendered tab text starts.
+    const item = items[i];
+    expect(item && line.slice(item.x, item.x + item.text.length)).toBe(item?.text);
+  }
 });

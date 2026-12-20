@@ -13,7 +13,7 @@ No API keys or headless browser. All seven sources load concurrently over HTTP.
 
 - Seven boards with separate filters, sort order, selection and view state.
 - Adaptive tables, provider colors, small-square meter charts and a UTC reset calendar with a 90-day summary. The active sort metric stays visible as columns narrow; wide tables add an inline meter beside it. Tracker stages, daily sections and reset statuses have colored text columns.
-- Selected-row details beside the table at 116 columns and 16 rows, in metric, detail, summary and link sections with the row's rank. `Enter` opens scrollable full details at any supported size, including summaries, omitted metrics and source URLs.
+- Selected-row details beside the table at 116 columns and 16 rows, with the row's rank, summary, metrics, details and link. Without the side pane, a short list with six or more spare rows shows the same preview below it. Previews omit metrics and fields that the table already shows. `Enter` opens scrollable full details at any supported size, and `←` / `→` move to the previous or next row there.
 - Search matches every word across row names, providers and details. Sorting keeps missing values last and preserves the selected row. Charts scroll with the selection.
 - Reloads retain existing rows while fetching. Per-board errors stay visible; quitting aborts outstanding requests.
 - Mouse tabs, sortable headers, row selection, wheel scrolling and scrollbar click/drag. `--no-mouse` keeps normal terminal text selection.
@@ -82,15 +82,16 @@ The standalone executable accepts the same options. `--help` lists CLI options; 
 | `PgUp` / `PgDn` | Move 10 rows or scroll 10 lines |
 | `g` / `G`, `Home` / `End` | First / last row, or start / end of an open panel |
 | `Enter` | Open full details; press again to close |
+| `←` / `→` | Previous / next row while full details are open |
 | `r` | Reload the current board |
-| `?`, `h` | Toggle help |
+| `?`, `h` | Toggle help; it starts with the active board's sort keys |
 | `y` | Copy the selected label; on Resets, copy the post URL |
 | `Y` | Copy the selected row's source URL |
 | Mouse | Click tabs, headers and rows; wheel to scroll; click or drag scrollbars |
 
 ### Sorting
 
-Press a metric key to sort. Press it again to reverse. Cost, time, tokens and flag rate start ascending; quality, speed, context and cache discount start descending. `o` reverses the current sort. Clicking a numeric column header also sorts it, including columns without a shortcut.
+Press a metric key to sort. Press it again to reverse. Cost, time, tokens and flag rate start ascending; quality, speed, context and cache discount start descending. `o` reverses the current sort. Clicking a numeric column header also sorts it, including columns without a shortcut. At 16 or more rows, a line above the footer lists the board's sort keys when all of them fit.
 
 | Key | AA | FrontierCode | Slopalytics | AI Tracker | AIHOT Hot | AIHOT Daily | Codex Resets |
 |-----|----|--------------|-------------|------------|-----------|-------------|--------------|
@@ -111,9 +112,9 @@ Press a metric key to sort. Press it again to reverse. Cost, time, tokens and fl
 | `m` | Switch between table and chart on boards 1-3 or calendar and table on Resets. The footer names the next view. |
 | `z` | Toggle compact column spacing |
 | `/` | Edit the active board's filter |
-| `Backspace` | Delete a filter character |
+| `Backspace` | Delete the last filter character, including combined characters |
 | `Enter`, `Esc` | Finish editing and keep the filter |
-| `Ctrl-U` | Clear the filter while editing |
+| `Ctrl-U` | Clear the filter, while editing or on the board |
 
 Tracker, Hot and Daily use tables. On narrow terminals, inactive tabs shorten to their numbers so all seven stay visible. The tab bar shows source health, and the board title line shows status, row count, sort and view. Full details remain available with `Enter` when the side pane is hidden.
 

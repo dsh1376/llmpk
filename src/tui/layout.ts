@@ -5,12 +5,25 @@ export const widthOf = (value: string): number => Bun.stringWidth(value);
 export function clean(value: string): string {
   return value.replace(/\p{Cc}/gu, " ");
 }
+export const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+/** Keep the end of an edited query and its cursor in view. */
+export function filterTail(value: string, width: number): string {
+  if (widthOf(value) <= width) return value;
+  const segments = graphemes.segment(value);
+  let start = value.length;
+  let room = width - 1;
+  while (start > 0) {
+    const previous = segments.containing(start - 1);
+    if (!previous || widthOf(previous.segment) > room) break;
+    room -= widthOf(previous.segment);
+    start = previous.index;
+  }
+  return `…${value.slice(start)}`;
+}
 export function fit(value: string, width: number, right = false): string {
   const safe = clean(value);
   let result = "";
-  for (const { segment } of new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(
-    safe,
-  )) {
+  for (const { segment } of graphemes.segment(safe)) {
     if (widthOf(result + segment) > width) break;
     result += segment;
   }
@@ -22,6 +35,17 @@ export function ellipsis(value: string, width: number): string {
   if (width <= 0) return "";
   if (widthOf(clean(value)) <= width) return clean(value);
   return `${fit(value, width - 1).trimEnd()}…`;
+}
+/** Preserve the reasoning variant when the name has to be shortened. */
+export function modelLabel(name: string, width: number): string {
+  if (widthOf(name) <= width) return name;
+  const match = / (\[[^\]]+\]|\([^,)]+(?:,[^)]*)?\))$/.exec(name);
+  if (match) {
+    const suffix = match[0].replace(/,.*\)$/, "…)");
+    const room = width - widthOf(suffix);
+    if (room >= 5) return ellipsis(name.slice(0, match.index), room) + suffix;
+  }
+  return ellipsis(name, width);
 }
 export function wrap(value: string, width: number): string[] {
   const lines: string[] = [];
@@ -39,9 +63,7 @@ export function wrap(value: string, width: number): string[] {
         line += segment;
         continue;
       }
-      for (const { segment: part } of new Intl.Segmenter(undefined, {
-        granularity: "grapheme",
-      }).segment(segment)) {
+      for (const { segment: part } of graphemes.segment(segment)) {
         if (widthOf(line + part) > width) {
           lines.push(line);
           line = "";
@@ -69,7 +91,16 @@ export function meterCells(ratio: number, width: number): number {
  */
 export const BODY_TOP = 2;
 export const CHROME_ROWS = 4;
-export const bodyHeightFor = (height: number): number => height - CHROME_ROWS;
+/** Reserve a line for the board's metric keys only when they all fit. */
+export function sortHints(board: Board, width: number, height: number) {
+  if (height < 16) return [];
+  const keys = board.columns.filter((c) => c.hotkey);
+  if (keys.length < 2) return [];
+  const hints = keys.map((c) => ({ key: c.hotkey, label: c.short ?? c.label }));
+  return hints.reduce((n, h) => n + widthOf(h.label) + 4, 6) <= width ? hints : [];
+}
+export const bodyHeightFor = (height: number, shortcuts: boolean): number =>
+  height - CHROME_ROWS - Number(shortcuts);
 export function detailPaneWidth(width: number, height: number): number {
   return width >= 116 && height >= 16 ? Math.max(36, Math.min(48, Math.floor(width * 0.3))) : 0;
 }
@@ -84,6 +115,7 @@ export const RANK_WIDTH = 5;
 export interface TableLayout {
   columns: Column[];
   nameWidth: number;
+  rankWidth: number;
   providerWidth: number;
   gap: number;
   width: number;
@@ -97,51 +129,56 @@ export function tableLayout(
   sort: string,
   compact: boolean,
 ): TableLayout {
+  const rankWidth = board.numberedStories ? 2 : RANK_WIDTH;
+  const reserve = board.nameReserve ?? 26;
   const gap = compact ? 0 : 1;
-  const base = board.columns.find((column) => column.key === sort) ?? board.columns[0];
-  const active =
-    base?.format === "date" && width < 60 ? { ...base, label: "UTC date", width: 12 } : base;
-  const columns: Column[] = active ? [active] : [];
   const textField =
     board.textField && width >= (board.textField.minWidth ?? 0) ? board.textField : undefined;
-  const providerWidth = !board.hideProvider && width >= (textField ? 94 : 76) ? 14 : 0;
-  let remaining =
-    width -
-    RANK_WIDTH -
-    providerWidth -
-    (providerWidth ? gap : 0) -
-    (active ? active.width + gap : 0) -
-    (textField ? textField.width + gap : 0);
-  for (const column of board.columns) {
-    if (
-      columns.some((existing) => existing.key === column.key) ||
-      remaining - column.width - gap < 26
-    )
-      continue;
+  let remaining = width - rankWidth - (textField ? textField.width + 1 : 0);
+  const full = board.columns.reduce((sum, c) => sum + c.width + gap, 1 - gap);
+  const chart = board.views.includes("chart");
+  const dense = chart && remaining < reserve + full + (board.hideProvider ? 0 : 15);
+  const ordered = board.columns.toSorted((a, b) => Number(b.key === sort) - Number(a.key === sort));
+  const columns: Column[] = [];
+  for (const [i, base] of ordered.entries()) {
+    let column = base;
+    if (base.format === "date" && width < 60) {
+      column = { ...base, label: "UTC date", width: 10 };
+    } else if (
+      dense ||
+      (board.numberedStories && base.format === "number" && i > 0 && base.width > 4)
+    ) {
+      const short = base.narrow ?? base.short ?? base.label;
+      const cells = Math.max(base.format === "percent" ? 6 : 7, widthOf(short) + (i ? 0 : 2));
+      column = { ...base, short, width: cells + (compact && i && widthOf(short) >= cells ? 1 : 0) };
+    }
+    const cost = column.width + (i ? gap : 1);
+    if (i && remaining - cost < reserve) continue;
     columns.push(column);
-    remaining -= column.width + gap;
+    remaining -= cost;
   }
-  const barWidth =
-    board.views.includes("chart") && active && active.format !== "date" && remaining >= 34 ? 8 : 0;
-  remaining -= barWidth;
+  const providerWidth = !board.hideProvider && remaining >= reserve + 15 ? 14 : 0;
+  if (providerWidth) remaining -= providerWidth + 1;
+  const bar = chart && remaining >= Math.max(34, reserve + 8) ? 8 : 0;
   return {
     columns,
-    nameWidth: Math.max(5, remaining),
+    rankWidth,
+    nameWidth: remaining - bar,
     providerWidth,
     gap,
     width,
-    bar: barWidth,
+    bar,
     textField,
   };
 }
 /** Metric column x offsets, relative to the first cell of a table row. */
 export function metricPositions(layout: TableLayout): { column: Column; x: number }[] {
   let x =
-    RANK_WIDTH +
+    layout.rankWidth +
     layout.nameWidth +
-    layout.gap +
-    (layout.textField ? layout.textField.width + layout.gap : 0) +
-    (layout.providerWidth ? layout.providerWidth + layout.gap : 0);
+    1 +
+    (layout.textField ? layout.textField.width + 1 : 0) +
+    (layout.providerWidth ? layout.providerWidth + 1 : 0);
   return layout.columns.map((column, i) => {
     const result = { column, x };
     x += column.width + (i === 0 ? layout.bar : 0) + layout.gap;
@@ -181,29 +218,24 @@ export interface TabBar {
 }
 export const BRAND = " llmpk ";
 /**
- * Tabs prefer full labels, then short labels, then a short active label with
- * numbered neighbors. Distant tabs drop last. The brand appears only with spare room.
+ * Reduce padding before dropping names. Keep each number inside its hit area.
  */
 export function tabBar(width: number, active: number, boards: Board[], reserve = 0): TabBar {
-  const variants = [
-    (board: Board, i: number) => `${i + 1} ${board.label}`,
-    (board: Board, i: number) => `${i + 1} ${board.short}`,
-    (board: Board, i: number) => (i === active ? `${i + 1} ${board.short}` : `${i + 1}`),
-  ];
   const total = (items: { text: string }[]) =>
     items.reduce((sum, item) => sum + widthOf(item.text), 0);
-  let visible = boards.map((board, index) => ({ index, text: ` ${variants[0]?.(board, index)} ` }));
-  for (const variant of variants) {
-    visible = boards.map((board, index) => ({ index, text: ` ${variant(board, index)} ` }));
-    if (total(visible) <= width) break;
-  }
-  while (total(visible) > width && visible.length > 1) {
-    const first = visible[0];
-    const last = visible.at(-1);
-    if (!first || !last) break;
-    if (Math.abs(first.index - active) > Math.abs(last.index - active)) visible.shift();
-    else visible.pop();
-  }
+  const named = (label: "label" | "short", tight = false) =>
+    boards.map((board, index) => ({
+      index,
+      text: ` ${index + 1} ${board[label]}${tight && index !== active ? "" : " "}`,
+    }));
+  let visible = named("label");
+  if (total(visible) > width) visible = named("short");
+  if (total(visible) > width) visible = named("short", true);
+  if (total(visible) > width)
+    visible = boards.map((board, index) => ({
+      index,
+      text: index === active ? ` ${index + 1} ${board.short} ` : ` ${index + 1} `,
+    }));
   const brand = total(visible) + widthOf(BRAND) + 1 + reserve <= width;
   let x = brand ? widthOf(BRAND) + 1 : 0;
   return {

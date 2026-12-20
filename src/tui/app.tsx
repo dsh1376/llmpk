@@ -7,8 +7,10 @@ import {
   bodyHeightFor,
   clean,
   detailPaneWidth,
+  graphemes,
   listGeometry,
   metricPositions,
+  sortHints,
   tableLayout,
 } from "./layout.ts";
 import { detailLines, helpLines, Screen, SPINNER, screenTabs } from "./screen.tsx";
@@ -119,12 +121,15 @@ export function App({ initialData, initialBoard = 0, mouse = true, demo = false 
   const state = board ? states[board.id] : states.aa;
   const rows = rowsFor(state);
   const selected = selectedIndex(state, rows);
-  const bodyHeight = bodyHeightFor(height);
+  const bodyHeight = bodyHeightFor(
+    height,
+    Boolean(board && !panel && rows.length && sortHints(board, width, height).length),
+  );
   const bodyBottom = BODY_TOP + bodyHeight;
   const panelLength =
-    panel === "help"
-      ? helpLines(width - 4).length
-      : board
+    panel === "help" && board
+      ? helpLines(board, width - 4).length
+      : panel === "details" && board
         ? detailLines(board, state, width - 4).length
         : 0;
   const scrollPanel = (delta: number) =>
@@ -137,13 +142,16 @@ export function App({ initialData, initialBoard = 0, mouse = true, demo = false 
   const move = (delta: number) => {
     if (board) patch(board.id, (state) => selectRow(state, selectedIndex(state) + delta));
   };
-  const setFilter = (filter: string) => {
+  const setFilter = (update: (filter: string) => string) => {
     if (board)
-      patch(board.id, (state) => ({
-        ...state,
-        filter: clean(filter),
-        selectedId: undefined,
-      }));
+      patch(board.id, (state) => {
+        const next = { ...state, filter: clean(update(state.filter)) };
+        const matches = rowsFor(next);
+        return {
+          ...next,
+          selectedId: matches[selectedIndex(next, matches)]?.id ?? state.selectedId,
+        };
+      });
   };
   const copy = (url: boolean) => {
     const row = rows[selected];
@@ -154,7 +162,7 @@ export function App({ initialData, initialBoard = 0, mouse = true, demo = false 
   };
   usePaste(
     (value) => {
-      if (editing) setFilter(state.filter + value);
+      if (editing) setFilter((filter) => filter + value);
     },
     { isActive: editing },
   );
@@ -164,12 +172,17 @@ export function App({ initialData, initialBoard = 0, mouse = true, demo = false 
       return;
     }
     if (!board) return;
+    if (!panel && key.ctrl && input === "u") {
+      setFilter(() => "");
+      return;
+    }
     if (editing) {
       if (key.return || key.escape) setEditing(false);
-      else if (key.ctrl && input === "u") setFilter("");
       else if (key.backspace || key.delete)
-        setFilter(Array.from(state.filter).slice(0, -1).join(""));
-      else if (!key.ctrl && !key.meta && input) setFilter(state.filter + input);
+        setFilter((filter) =>
+          filter.slice(0, graphemes.segment(filter).containing(filter.length - 1)?.index),
+        );
+      else if (!key.ctrl && !key.meta && input) setFilter((filter) => filter + input);
       return;
     }
     if (input === "q") {
@@ -190,7 +203,13 @@ export function App({ initialData, initialBoard = 0, mouse = true, demo = false 
     }
     if (panel) {
       if (key.return && panel === "details") setPanel(undefined);
-      else if (input === "j" || key.downArrow) scrollPanel(1);
+      else if (panel === "details" && (key.leftArrow || key.rightArrow)) {
+        const delta = key.rightArrow ? 1 : -1;
+        if (rows[selected + delta]) {
+          move(delta);
+          setPanelOffset(0);
+        }
+      } else if (input === "j" || key.downArrow) scrollPanel(1);
       else if (input === "k" || key.upArrow) scrollPanel(-1);
       else if (key.pageDown) scrollPanel(10);
       else if (key.pageUp) scrollPanel(-10);
@@ -208,7 +227,7 @@ export function App({ initialData, initialBoard = 0, mouse = true, demo = false 
       else void reload(board.id);
     } else if (input === "z") setCompact(!compact);
     else if (input === "m") patch(board.id, (s) => ({ ...s, view: nextView(board, s.view) }));
-    else if (key.return) {
+    else if (key.return && rows.length) {
       setPanel("details");
       setPanelOffset(0);
     } else if (input === "j" || key.downArrow) move(1);

@@ -10,6 +10,8 @@ export interface Column {
   label: string;
   /** Table header when it differs from `label`. */
   short?: string;
+  /** Header when ranking columns need to shrink. */
+  narrow?: string;
   /** Detail label when it differs from `label`. */
   detail?: string;
   hotkey: string;
@@ -28,6 +30,10 @@ export interface Board {
   views: View[];
   /** Header of the name column. */
   nameLabel: string;
+  /** Reserve these cells for the row name before adding secondary metrics. */
+  nameReserve?: number;
+  /** The source supplies its own sortable story number. */
+  numberedStories?: boolean;
   /** Row field shown as a status-colored column when the table has `minWidth` cells. */
   textField?: { key: string; width: number; minWidth?: number };
   hideProvider?: boolean;
@@ -53,7 +59,7 @@ const col = (
   format: MetricFormat = "number",
   ascending = false,
   width = 9,
-  labels: Pick<Column, "short" | "detail"> = {},
+  labels: Pick<Column, "short" | "detail" | "narrow"> = {},
 ): Column => ({ key, label, hotkey, format, ascending, width, ...labels });
 const TABLE_CHART: View[] = ["table", "chart"];
 export const BOARDS: Board[] = [
@@ -66,6 +72,7 @@ export const BOARDS: Board[] = [
     description: "Model intelligence, speed and token economics",
     views: TABLE_CHART,
     nameLabel: "Model",
+    nameReserve: 40,
     columns: [
       col("intelligence", "Intelligence", "i", "number", false, 13, { short: "Intel" }),
       col("price", "$/M", "p", "money", true, 9, { detail: "Blend 7:2:1 /M" }),
@@ -80,18 +87,19 @@ export const BOARDS: Board[] = [
     short: "Frontier",
     source: "cognition.com",
     url: "https://cognition.com/data/frontier-code-2.0/data.json",
-    description: "FrontierCode 2.0 Leaderboard · Best reasoning mode",
+    description: "2.0 · Best reasoning mode",
     views: TABLE_CHART,
     nameLabel: "Model",
-    textField: { key: "Harness", width: 14, minWidth: 56 },
+    nameReserve: 22,
+    textField: { key: "Harness", width: 11, minWidth: 56 },
     // The site's table has no provider column.
     hideProvider: true,
     columns: [
       col("intelligence", "Score", "i", "percent"),
-      col("pass", "Pass rate", "a", "percent", false, 11),
-      col("flag", "Flag rate", "f", "percent", true, 11),
-      col("price", "Cost / rollout", "p", "money", true, 16),
-      col("tokens", "Output tokens", "u", "tokens", true, 15),
+      col("pass", "Pass rate", "a", "percent", false, 11, { narrow: "Pass" }),
+      col("flag", "Flag rate", "f", "percent", true, 11, { narrow: "Flag" }),
+      col("price", "Cost / rollout", "p", "money", true, 16, { narrow: "Cost" }),
+      col("tokens", "Output tokens", "u", "tokens", true, 15, { narrow: "Tokens" }),
     ],
   },
   {
@@ -103,10 +111,11 @@ export const BOARDS: Board[] = [
     description: "Intelligence and compute per index task",
     views: TABLE_CHART,
     nameLabel: "Model",
+    nameReserve: 24,
     columns: [
       col("intelligence", "Intelligence", "i", "number", false, 13, { short: "Intel" }),
       col("price", "$/task", "p", "money", true),
-      col("time", "Time/task", "t", "duration", true, 11),
+      col("time", "Time/task", "t", "duration", true, 11, { narrow: "Time" }),
       col("tokens", "Tokens", "u", "tokens", true),
       col("speed", "t/s", "s"),
     ],
@@ -133,11 +142,14 @@ export const BOARDS: Board[] = [
     short: "Hot",
     source: "aihot.news",
     url: "https://aihot.news/api/v1/hot-topics",
-    description: "AIHOT · 热门 AI 事件 · Top 10",
+    description: "热门 AI 事件 · Top 10",
     views: ["table"],
     nameLabel: "Topic",
+    nameReserve: 54,
+    numberedStories: true,
+    hideProvider: true,
     columns: [
-      col("rank", "Rank", "i", "number", true, 7),
+      col("rank", "Rank", "i", "number", true, 4, { short: "#" }),
       col("sources", "Sources", "", "number", false, 9),
       col("signals", "Signals", ""),
       col("participants", "People", ""),
@@ -150,12 +162,15 @@ export const BOARDS: Board[] = [
     short: "Daily",
     source: "aihot.news",
     url: "https://aihot.news/api/v1/dailies/latest",
-    description: "AIHOT · 最新日报 · Sections then flashes",
+    description: "最新日报 · Sections then flashes",
     views: ["table"],
     nameLabel: "Story",
-    textField: { key: "Section", width: 14, minWidth: 56 },
+    nameReserve: 60,
+    numberedStories: true,
+    hideProvider: true,
+    textField: { key: "Section", width: 14, minWidth: 82 },
     columns: [
-      col("order", "Order", "i", "number", true, 8),
+      col("order", "Order", "i", "number", true, 4, { short: "#" }),
       col("published", "Published UTC", "", "date", false, 18),
     ],
   },
@@ -168,6 +183,7 @@ export const BOARDS: Board[] = [
     description: "Usage resets and credits · Calendar dates in UTC",
     views: ["calendar", "table"],
     nameLabel: "Event",
+    hideProvider: true,
     textField: { key: "Status", width: 10 },
     copyUrl: true,
     columns: [col("published", "Announced UTC", "t", "date", false, 18)],

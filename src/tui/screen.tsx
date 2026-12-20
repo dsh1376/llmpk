@@ -1,7 +1,7 @@
 // biome-ignore-all lint/suspicious/noArrayIndexKey: Text lines, parts and calendar cells are stateless grid positions.
 import { Box, Text } from "ink";
 import { BOARDS, type Board, formatValue, nextView, type Row } from "../model.ts";
-import { HELP } from "./help.ts";
+import { helpSections } from "./help.ts";
 import {
   BRAND,
   bodyHeightFor,
@@ -9,13 +9,16 @@ import {
   detailPaneWidth,
   EMPTY_SQUARE,
   ellipsis,
+  filterTail,
   fit,
   fitItems,
   listGeometry,
   meterCells,
   metricPositions,
+  modelLabel,
   RANK_WIDTH,
   SQUARE,
+  sortHints,
   tabBar,
   tableLayout,
   wholeItems,
@@ -32,12 +35,12 @@ import {
   windowStart,
 } from "./state.ts";
 
-export const ACCENT = "#d4ad6a";
-const MUTED = "gray";
-const RULE = "#4b5059";
-const SELECTED = "#30343b";
+export const ACCENT = "#70daca";
+const MUTED = "#929fb2";
+const RULE = "#48586b";
+const SELECTED = "#203941";
 /** Dark text on the accent pill. */
-const ON_ACCENT = "#1c1e22";
+const ON_ACCENT = "#122630";
 export const SPINNER = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
 const statusColor = (status: string) =>
   status === "confirmed" || status === "release"
@@ -134,7 +137,7 @@ function meter(ratio: number, width: number, color: string): Line {
   ];
 }
 
-const heading = (text: string): Line => [{ text: text.toUpperCase(), color: MUTED, bold: true }];
+const heading = (text: string): Line => [{ text: text.toUpperCase(), color: ACCENT, bold: true }];
 
 /** Label/value rows with a muted label column and hanging indent for wrapped values. */
 function pairs(
@@ -167,7 +170,12 @@ function wrapValue(text: string, width: number, style: Part | undefined): Line[]
 const metricMax = (state: BoardState, key: string) =>
   Math.max(0, ...state.rows.map((row) => row.metrics[key] ?? 0));
 
-export function detailLines(board: Board, state: BoardState, width: number): Line[] {
+export function detailLines(
+  board: Board,
+  state: BoardState,
+  width: number,
+  visible?: string[],
+): Line[] {
   const rows = rowsFor(state);
   const row = rows[selectedIndex(state, rows)];
   if (!row) return [[{ text: "No row selected", color: MUTED }]];
@@ -176,22 +184,28 @@ export function detailLines(board: Board, state: BoardState, width: number): Lin
   const lines: Line[] = wrap(row.name, width).map((text) => [{ text, color: ACCENT, bold: true }]);
   lines.push(
     ...wrap(
-      [row.provider, rank && sort ? `#${rank} of ${state.rows.length} by ${sort.label}` : ""]
+      [
+        row.event ? "" : row.provider,
+        rank && sort ? `#${rank} of ${state.rows.length} by ${sort.label}` : "",
+      ]
         .filter(Boolean)
         .join(" · "),
       width,
     ).map((text): Line => [{ text, color: MUTED }]),
   );
+  if (row.summary)
+    lines.push([], heading("Summary"), ...wrap(row.summary, width).map((text) => [{ text }]));
+  const metrics = board.columns.filter((c) => !visible?.includes(c.key));
   const labels = [
-    ...board.columns.map((column) => column.detail ?? column.label),
+    ...metrics.map((column) => column.detail ?? column.label),
     ...Object.keys(row.fields),
   ];
   const labelWidth = Math.min(17, Math.max(8, ...labels.map((label) => widthOf(label) + 2)));
-  if (board.columns.length) {
-    lines.push([], heading("Metrics"));
+  if (metrics.length) {
+    lines.push([], heading(visible ? "More metrics" : "Metrics"));
     lines.push(
       ...pairs(
-        board.columns.map((column) => {
+        metrics.map((column) => {
           const value = row.metrics[column.key];
           const text = formatValue(value, column.format);
           const active = column.key === state.sort;
@@ -222,7 +236,9 @@ export function detailLines(board: Board, state: BoardState, width: number): Lin
       ),
     );
   }
-  const fields = Object.entries(row.fields);
+  const fields = Object.entries(row.fields).filter(
+    ([key, value]) => !visible?.includes(key) && !(key.endsWith("URL") && value === row.url),
+  );
   if (fields.length) {
     lines.push([], heading("Details"));
     lines.push(
@@ -247,8 +263,6 @@ export function detailLines(board: Board, state: BoardState, width: number): Lin
       ),
     );
   }
-  if (row.summary)
-    lines.push([], heading("Summary"), ...wrap(row.summary, width).map((text) => [{ text }]));
   if (row.url)
     lines.push(
       [],
@@ -258,10 +272,10 @@ export function detailLines(board: Board, state: BoardState, width: number): Lin
   return lines;
 }
 
-export function helpLines(width: number): Line[] {
+export function helpLines(board: Board, width: number): Line[] {
   const keyWidth = 15;
   const lines: Line[] = [];
-  for (const [i, section] of HELP.entries()) {
+  for (const [i, section] of helpSections(board).entries()) {
     if (i) lines.push([]);
     lines.push([{ text: section.title, color: ACCENT, bold: true }]);
     for (const [key, action] of section.keys ?? []) {
@@ -337,7 +351,11 @@ function Table({
       } else if (active) text += state.ascending ? " ↑" : " ↓";
       const cells: Line = [
         ...(j ? [{ text: gap }] : []),
-        { text: fit(text, column.width, true), color, bold: active && !row },
+        {
+          text: fit(ellipsis(text, column.width), column.width, true),
+          color,
+          bold: active && !row,
+        },
       ];
       if (j === 0 && layout.bar) {
         const value = row?.metrics[column.key];
@@ -356,22 +374,27 @@ function Table({
     return [
       {
         text: fit(
-          row ? value.replace("likely_completed", "likely") || "-" : layout.textField.key,
+          row
+            ? ellipsis(value.replace("likely_completed", "likely") || "-", layout.textField.width)
+            : layout.textField.key,
           layout.textField.width,
         ),
         color: row ? statusColor(value) : MUTED,
       },
-      { text: gap },
+      { text: " " },
     ];
   };
   const providerCell = (row: Row | undefined, chosen: boolean): Line =>
     layout.providerWidth
       ? [
           {
-            text: fit(row ? row.provider : "Provider", layout.providerWidth),
+            text: fit(
+              row ? ellipsis(row.provider, layout.providerWidth) : "Provider",
+              layout.providerWidth,
+            ),
             color: row ? (chosen ? "white" : row.color || MUTED) : MUTED,
           },
-          { text: gap },
+          { text: " " },
         ]
       : [];
   return (
@@ -380,9 +403,9 @@ function Table({
         <Runs
           width={width - 1}
           line={[
-            { text: fit(fit("#", RANK_WIDTH - 1, true), RANK_WIDTH), color: MUTED },
+            { text: fit(board.numberedStories ? "" : "   #", layout.rankWidth), color: MUTED },
             { text: fit(board.nameLabel, layout.nameWidth), color: MUTED },
-            { text: gap },
+            { text: " " },
             ...textCell(undefined),
             ...providerCell(undefined, false),
             ...metricCells(undefined),
@@ -402,15 +425,20 @@ function Table({
                 line={[
                   { text: chosen ? "▌" : " ", color: ACCENT },
                   {
-                    text: `${fit(`${rank}`, RANK_WIDTH - 2, true)} `,
+                    text: `${fit(`${rank}`, layout.rankWidth - 2, true)} `,
                     color: chosen ? ACCENT : MUTED,
                   },
                   {
-                    text: fit(row.name, layout.nameWidth),
+                    text: fit(
+                      board.views.includes("chart")
+                        ? modelLabel(row.name, layout.nameWidth)
+                        : ellipsis(row.name, layout.nameWidth),
+                      layout.nameWidth,
+                    ),
                     color: chosen ? "white" : row.color,
                     bold: chosen,
                   },
-                  { text: gap },
+                  { text: " " },
                   ...textCell(row),
                   ...providerCell(row, chosen),
                   ...metricCells(row),
@@ -450,8 +478,8 @@ function Chart({
   if (!column) return null;
   const max = Math.max(1e-9, metricMax(state, column.key));
   const inner = width - 2;
-  const valueWidth = 10;
-  const labelWidth = Math.max(8, Math.min(32, Math.floor(inner * 0.34)));
+  const valueWidth = inner < 60 ? 7 : 10;
+  const labelWidth = Math.min(board.nameReserve ?? 32, Math.max(14, Math.floor(inner * 0.52)));
   const barWidth = Math.max(0, inner - RANK_WIDTH - labelWidth - valueWidth - 2);
   const scale = `max ${formatValue(metricMax(state, column.key), column.format)}`;
   const title = `${column.label} · ${column.ascending ? "lower" : "higher"} is better`;
@@ -483,7 +511,7 @@ function Chart({
                 color: chosen ? ACCENT : MUTED,
               },
               {
-                text: fit(row.name, labelWidth),
+                text: fit(modelLabel(row.name, labelWidth), labelWidth),
                 color: chosen ? "white" : row.color,
                 bold: chosen,
               },
@@ -491,7 +519,11 @@ function Chart({
               ...meter(value == null ? 0 : value / max, barWidth, row.color || ACCENT),
               { text: " " },
               {
-                text: fit(formatValue(value, column.format), valueWidth, true),
+                text: fit(
+                  ellipsis(formatValue(value, column.format), valueWidth),
+                  valueWidth,
+                  true,
+                ),
                 color: value == null ? MUTED : chosen ? ACCENT : undefined,
                 bold: chosen,
               },
@@ -504,6 +536,7 @@ function Chart({
 }
 
 function Calendar({
+  withPane,
   state,
   width,
   height,
@@ -513,6 +546,7 @@ function Calendar({
   width: number;
   height: number;
   now: number;
+  withPane: boolean;
 }) {
   const rows = rowsFor(state);
   const selected = rows[selectedIndex(state, rows)];
@@ -528,7 +562,7 @@ function Calendar({
   const inner = width - 2;
   const cell = inner >= 42 ? 6 : inner >= 35 ? 5 : 4;
   const gridWidth = cell * 7;
-  const sideWidth = inner - gridWidth - 3 >= 28 ? inner - gridWidth - 3 : 0;
+  const sideWidth = inner - gridWidth - 3 >= 30 ? inner - gridWidth - 3 : 0;
   const gridLines = 2 + weeks;
   const stats = resetStats(state.rows, now);
   const statusLine: Line = [
@@ -537,25 +571,6 @@ function Calendar({
       color: statusColor(selected?.event?.status || ""),
     },
   ];
-  if (height < gridLines + (sideWidth ? 2 : 1))
-    return (
-      <Box width={width} height={height} paddingX={1} flexDirection="column">
-        {(
-          [
-            [
-              { text: selectedDay, color: ACCENT, bold: true },
-              { text: ` ${selected?.name || "No events"}` },
-            ],
-            statusLine,
-            [{ text: "Enter details · m table", color: MUTED }],
-          ] as Line[]
-        )
-          .slice(0, height)
-          .map((line, i) => (
-            <Runs key={i} line={line} width={inner} />
-          ))}
-      </Box>
-    );
   const grid: Line[] = [
     [
       {
@@ -590,55 +605,49 @@ function Calendar({
         }),
     ),
   ];
-  const infoWidth = sideWidth || inner;
-  const stat = (text: string): Line[] =>
-    wrap(text, infoWidth).map((line): Line => [{ text: line, color: MUTED }]);
-  const info: Line[] = [
-    ...(sideWidth ? [heading(state.partial ? "Recent history" : "Last 90 days")] : []),
-    state.partial
-      ? [{ text: "Recent events only; history incomplete", color: "yellow" }]
-      : [{ text: `90d: ${stats.resets} resets · ${stats.credits} credits` }],
-    ...(state.partial
-      ? stat("90-day statistics unavailable")
-      : [
-          ...stat(
-            `Median gap: ${stats.medianDays === null ? "-" : `${stats.medianDays.toFixed(1)}d`}`,
-          ),
-          ...stat(
-            `Last reset: ${stats.last === undefined ? "-" : new Date(stats.last).toISOString().slice(0, 10)}`,
-          ),
-        ]),
-    [],
-    ...(sideWidth ? [heading("Selected")] : []),
+  const focus: Line[] = [
     [
       { text: selectedDay, color: ACCENT, bold: true },
-      { text: ` ${selected?.name || "No events"}` },
+      { text: `  ${selected?.name || "No events"}` },
     ],
     statusLine,
-    ...wrap(selected?.summary || "", infoWidth).map((text): Line => [{ text }]),
   ];
-  const legend: Line = [
-    { text: "●", color: MUTED },
-    { text: " Reset  ", color: MUTED },
-    { text: "◆", color: MUTED },
-    { text: " Credit  + Multiple  ", color: MUTED },
-    { text: "UTC", color: MUTED, bold: true },
-  ];
-  if (sideWidth)
+  const infoWidth = sideWidth || inner;
+  const stat = (text: string): Line => [{ text, color: MUTED }];
+  const statsLines: Line[] = state.partial
+    ? [[{ text: "Recent events only", color: "yellow" }], stat("90-day statistics unavailable")]
+    : [
+        [{ text: `90d: ${stats.resets} resets · ${stats.credits} credits`, bold: true }],
+        stat(`Median gap: ${stats.medianDays === null ? "-" : `${stats.medianDays.toFixed(1)}d`}`),
+        stat(
+          `Last reset: ${stats.last === undefined ? "-" : new Date(stats.last).toISOString().slice(0, 10)}`,
+        ),
+      ];
+  const legend = stat("● Reset  ◆ Credit  + Multiple  UTC");
+  const summary =
+    !withPane && selected?.summary
+      ? wrap(selected.summary, infoWidth).map((text) => [{ text }])
+      : [];
+  const info = [...focus, [], ...statsLines, [], ...summary];
+  if (sideWidth && height >= gridLines + 1)
     return (
       <Box width={width} height={height} paddingX={1} overflow="hidden">
-        <Box width={gridWidth} flexDirection="column">
-          {[...grid, [], legend].map((line, i) => (
-            <Runs key={i} line={line} width={gridWidth} />
-          ))}
-        </Box>
+        <Lines lines={[...grid, legend]} width={gridWidth} height={height} />
         <Box width={3} />
         <Lines lines={info} width={sideWidth} height={height} />
       </Box>
     );
+  // A short terminal still shows the selected week and the exact event, even without color.
+  const week = Math.floor((Number(selectedDay.slice(-2)) - 1 + firstWeekday) / 7);
+  const calendar =
+    height >= gridLines + 2 ? grid : grid.slice(1, 2).concat(grid.slice(week + 2, week + 3));
   return (
     <Box width={width} height={height} paddingX={1} overflow="hidden">
-      <Lines lines={[...grid, legend, ...info]} width={inner} height={height} />
+      <Lines
+        lines={[...focus, ...calendar, legend, ...statsLines, [], ...summary]}
+        width={inner}
+        height={height}
+      />
     </Box>
   );
 }
@@ -704,9 +713,29 @@ export function Screen({
   const state = states[board.id];
   const rows = rowsFor(state);
   const index = selectedIndex(state, rows);
-  const bodyHeight = bodyHeightFor(height);
-  const detailWidth = panel ? 0 : detailPaneWidth(width, height);
+  const shortcuts = panel || !rows.length ? [] : sortHints(board, width, height);
+  const bodyHeight = bodyHeightFor(height, shortcuts.length > 0);
+  const detailWidth = panel || !rows.length ? 0 : detailPaneWidth(width, height);
   const mainWidth = width - detailWidth;
+  const spare = bodyHeight - rows.length - 1;
+  const below =
+    !panel && rows.length && state.view !== "calendar" && !detailWidth && spare >= 6 ? spare : 0;
+  const previewWidth = detailWidth ? detailWidth - 3 : width - 4;
+  const previewHeight = detailWidth ? bodyHeight : below - 1;
+  const preview = () => {
+    const layout =
+      state.view === "table" ? tableLayout(board, mainWidth - 3, state.sort, compact) : undefined;
+    const visible = layout ? layout.columns.map((c) => c.key) : [state.sort];
+    if (layout?.textField) visible.push(layout.textField.key);
+    const lines = detailLines(board, state, previewWidth, visible);
+    if (lines.length > previewHeight) {
+      lines.length = previewHeight - 1;
+      // Do not leave an orphaned section title above the fold.
+      if (lines.at(-2)?.length === 0 && lines.at(-1)?.[0]?.bold) lines.pop();
+      lines.push([{ text: "…", color: MUTED }]);
+    }
+    return <Lines lines={lines} width={previewWidth} height={previewHeight} />;
+  };
   const column = board.columns.find((column) => column.key === state.sort);
   const { tabs, spinner, health } = screenTabs(width, active, states, frame);
   const mode = panel || state.view;
@@ -736,10 +765,9 @@ export function Screen({
   const label = ` ${board.label} `;
   const facts = fitItems<Part>(
     [
-      status,
-      { text: `${rows.length}/${state.rows.length}` },
-      { text: column ? `${column.label} ${state.ascending ? "↑" : "↓"}` : "" },
-      { text: mode },
+      ...(panel ? [] : [status, { text: `${rows.length}/${state.rows.length}` }]),
+      { text: !panel && column ? `${column.label} ${state.ascending ? "↑" : "↓"}` : "" },
+      { text: mode, color: ACCENT },
     ].filter((part) => part.text),
     width - widthOf(label) - 4,
     3,
@@ -747,7 +775,8 @@ export function Screen({
   );
   const factsWidth = facts.reduce((sum, part, i) => sum + widthOf(part.text) + (i ? 3 : 0), 0);
   const descWidth = width - widthOf(label) - factsWidth - 6;
-  const description = descWidth >= 12 ? ` ${ellipsis(board.description, descWidth)} ` : "";
+  const description =
+    !panel && descWidth >= widthOf(board.description) ? ` ${board.description} ` : "";
   const titleLine: Line = [
     { text: label, color: ACCENT, bold: true },
     { text: description, color: MUTED },
@@ -764,47 +793,64 @@ export function Screen({
     ),
   ];
 
-  // Key hints and status line.
+  const panelLines =
+    panel === "help"
+      ? helpLines(board, width - 4)
+      : panel === "details"
+        ? detailLines(board, state, width - 4)
+        : [];
+  const offset = Math.max(0, Math.min(panelOffset, panelLines.length - bodyHeight));
+  const empty = !state.rows.length;
+  // Keep the most useful commands first when the footer narrows.
   const hints: [string, string][] = panel
     ? [
         ["j/k", "scroll"],
         ["Esc", "close"],
+        [panel === "details" ? "←/→" : "", "item"],
         ["q", "quit"],
         ["PgUp/PgDn", "page"],
-        ["y", "copy"],
+        ...(panel === "details"
+          ? ([
+              ["y", "copy"],
+              ["Y", "URL"],
+            ] as [string, string][])
+          : []),
       ]
-    : width < 65
+    : empty
       ? [
-          ["/", "find"],
-          ["Enter", "info"],
+          [state.loading ? "" : "r", state.error ? "retry" : "reload"],
+          ["[ ]", "board"],
           ["?", "help"],
           ["q", "quit"],
         ]
-      : [
-          ["j/k", "row"],
-          ["[ ]", "board"],
-          ["/", "search"],
-          ["?", "help"],
-          ["q", "quit"],
-          ...(board.views.length > 1
-            ? [["m", nextView(board, state.view)] as [string, string]]
-            : []),
-          ["Enter", "details"],
-          ["r", "reload"],
-          [
-            board.columns
-              .map((column) => column.hotkey)
-              .filter(Boolean)
-              .join("/"),
-            "sort",
-          ],
-        ];
+      : !rows.length
+        ? [
+            ["/", "edit"],
+            ["Ctrl-U", "clear"],
+            ["?", "help"],
+            ["q", "quit"],
+          ]
+        : [
+            ["/", width < 54 ? "find" : "search"],
+            ["Enter", width < 54 ? "info" : "details"],
+            ["?", "help"],
+            ["q", "quit"],
+            [state.filter ? "Ctrl-U" : "", "clear"],
+            [board.views.length > 1 ? "m" : "", nextView(board, state.view)],
+            ["j/k", "move"],
+            ["r", "reload"],
+            ["[ ]", "board"],
+            ["o", "reverse"],
+            ["Y", "URL"],
+            [state.view === "table" ? "z" : "", "compact"],
+          ];
+  const editHint = width >= 56 ? "  Enter done · Ctrl-U clear" : "  Ctrl-U clear";
   const hintLine: Line = editing
     ? [
         { text: " / ", color: ACCENT, bold: true },
-        { text: state.filter },
+        { text: filterTail(state.filter, width - 5 - widthOf(editHint)) },
         { text: "▏", color: ACCENT },
-        { text: "  Enter done · Ctrl-U clear", color: MUTED },
+        { text: editHint, color: MUTED },
       ]
     : [
         { text: " " },
@@ -827,17 +873,16 @@ export function Screen({
       ? `updated ${new Date(state.updated).toISOString().slice(11, 19)} UTC`
       : "";
   const leftWidth = width - 2 - (right ? widthOf(right) + 2 : 0);
-  const notice = message || state.error || state.warning;
+  const notice = message || (empty ? undefined : state.error) || state.warning;
+  const position = panel
+    ? `${offset + 1}–${Math.min(offset + bodyHeight, panelLines.length)}/${panelLines.length}`
+    : `${rows.length ? index + 1 : 0}/${rows.length}`;
+  const filter = !panel && !editing && state.filter ? `Filter: ${state.filter}` : "";
   const left = notice
     ? ellipsis(notice, leftWidth)
-    : wholeItems(
-        [
-          `${rows.length ? index + 1 : 0}/${rows.length}`,
-          board.source,
-          state.filter ? `Filter: ${state.filter}` : "",
-        ],
-        leftWidth,
-      );
+    : filter && widthOf([position, board.source, filter].join(" · ")) > leftWidth
+      ? ellipsis(filter, leftWidth)
+      : wholeItems([position, board.source, filter], leftWidth);
   const statusBar: Line = [
     {
       text: ` ${left}`,
@@ -854,14 +899,6 @@ export function Screen({
       : []),
   ];
 
-  const panelLines =
-    panel === "help"
-      ? helpLines(width - 4)
-      : panel === "details"
-        ? detailLines(board, state, width - 4)
-        : [];
-  const offset = Math.max(0, Math.min(panelOffset, panelLines.length - bodyHeight));
-  const empty = !state.rows.length;
   return (
     <Box width={width} height={height} flexDirection="column" overflow="hidden">
       <Runs line={tabLine} width={width} />
@@ -889,7 +926,9 @@ export function Screen({
                     line={
                       state.error
                         ? [{ text: "✕ Cannot load this board", color: "red", bold: true }]
-                        : [{ text: `${spinner} Fetching source data`, color: ACCENT, bold: true }]
+                        : state.loading
+                          ? [{ text: `${spinner} Fetching source data`, color: ACCENT, bold: true }]
+                          : [{ text: "No data available", color: MUTED, bold: true }]
                     }
                   />
                   {wrap(state.error || board.description, mainWidth - 4)
@@ -897,16 +936,6 @@ export function Screen({
                     .map((line, i) => (
                       <Text key={i}>{line}</Text>
                     ))}
-                  <Runs
-                    width={mainWidth - 4}
-                    line={[
-                      { text: board.source, color: MUTED },
-                      { text: "  r", color: ACCENT, bold: true },
-                      { text: " retry", color: MUTED },
-                      { text: "  [ ]", color: ACCENT, bold: true },
-                      { text: " switch", color: MUTED },
-                    ]}
-                  />
                 </Box>
               ) : !rows.length ? (
                 <Box paddingX={2} flexDirection="column">
@@ -917,29 +946,35 @@ export function Screen({
                       { text: `“${ellipsis(state.filter, mainWidth - 22)}”`, color: ACCENT },
                     ]}
                   />
-                  <Runs
-                    width={mainWidth - 4}
-                    line={[
-                      { text: "/", color: ACCENT, bold: true },
-                      { text: " edit filter  ", color: MUTED },
-                      { text: "Ctrl-U", color: ACCENT, bold: true },
-                      { text: " clear", color: MUTED },
-                    ]}
-                  />
                 </Box>
               ) : state.view === "calendar" ? (
-                <Calendar state={state} width={mainWidth} height={bodyHeight} now={now} />
+                <Calendar
+                  withPane={detailWidth > 0}
+                  state={state}
+                  width={mainWidth}
+                  height={bodyHeight}
+                  now={now}
+                />
               ) : state.view === "chart" ? (
-                <Chart board={board} state={state} width={mainWidth} height={bodyHeight} />
+                <Chart board={board} state={state} width={mainWidth} height={bodyHeight - below} />
               ) : (
                 <Table
                   board={board}
                   state={state}
                   width={mainWidth}
-                  height={bodyHeight}
+                  height={bodyHeight - below}
                   compact={compact}
                 />
               )}
+              {below > 0 ? (
+                <Box flexDirection="column" paddingX={2} height={below}>
+                  <Runs
+                    line={[{ text: "─".repeat(previewWidth), color: RULE }]}
+                    width={previewWidth}
+                  />
+                  {preview()}
+                </Box>
+              ) : null}
             </Box>
             {detailWidth > 0 ? (
               <Box
@@ -952,16 +987,26 @@ export function Screen({
                 borderColor={RULE}
                 paddingX={1}
               >
-                <Lines
-                  lines={detailLines(board, state, detailWidth - 3)}
-                  width={detailWidth - 3}
-                  height={bodyHeight}
-                />
+                {preview()}
               </Box>
             ) : null}
           </>
         )}
       </Box>
+      {shortcuts.length ? (
+        <Runs
+          width={width}
+          line={[
+            { text: " Sort ", color: MUTED },
+            ...shortcuts.flatMap(
+              ({ key, label }): Line => [
+                { text: key, bold: true, color: ACCENT },
+                { text: ` ${label}  `, color: key === column?.hotkey ? undefined : MUTED },
+              ],
+            ),
+          ]}
+        />
+      ) : null}
       <Runs line={hintLine} width={width} />
       <Runs line={statusBar} width={width} />
     </Box>
