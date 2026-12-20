@@ -4,9 +4,14 @@ export const VERSION = manifest.version;
 
 export type BoardId = "aa" | "frontier" | "slop" | "tracker" | "hot" | "daily" | "resets";
 export type MetricFormat = "number" | "money" | "percent" | "tokens" | "duration" | "date";
+export type View = "table" | "chart" | "calendar";
 export interface Column {
   key: string;
   label: string;
+  /** Table header when it differs from `label`. */
+  short?: string;
+  /** Detail label when it differs from `label`. */
+  detail?: string;
   hotkey: string;
   format: MetricFormat;
   ascending?: boolean;
@@ -19,7 +24,15 @@ export interface Board {
   source: string;
   url: string;
   description: string;
-  chart: boolean;
+  /** Views in `m` cycle order. The first is the initial view. */
+  views: View[];
+  /** Header of the name column. */
+  nameLabel: string;
+  /** Row field shown as a status-colored column when the table has `minWidth` cells. */
+  textField?: { key: string; width: number; minWidth?: number };
+  hideProvider?: boolean;
+  /** `y` copies the row URL in place of its name. */
+  copyUrl?: boolean;
   columns: Column[];
 }
 export interface Row {
@@ -40,7 +53,9 @@ const col = (
   format: MetricFormat = "number",
   ascending = false,
   width = 9,
-): Column => ({ key, label, hotkey, format, ascending, width });
+  labels: Pick<Column, "short" | "detail"> = {},
+): Column => ({ key, label, hotkey, format, ascending, width, ...labels });
+const TABLE_CHART: View[] = ["table", "chart"];
 export const BOARDS: Board[] = [
   {
     id: "aa",
@@ -49,12 +64,13 @@ export const BOARDS: Board[] = [
     source: "artificialanalysis.ai",
     url: "https://artificialanalysis.ai/leaderboards/models",
     description: "Model intelligence, speed and token economics",
-    chart: true,
+    views: TABLE_CHART,
+    nameLabel: "Model",
     columns: [
-      col("intelligence", "Intelligence", "i", "number", false, 13),
-      col("price", "$/M", "p", "money", true),
+      col("intelligence", "Intelligence", "i", "number", false, 13, { short: "Intel" }),
+      col("price", "$/M", "p", "money", true, 9, { detail: "Blend 7:2:1 /M" }),
       col("speed", "t/s", "s"),
-      col("cache", "Cache", "d", "percent"),
+      col("cache", "Cache", "d", "percent", false, 9, { detail: "Cache discount" }),
       col("context", "Context", "c", "tokens"),
     ],
   },
@@ -65,7 +81,11 @@ export const BOARDS: Board[] = [
     source: "cognition.com",
     url: "https://cognition.com/data/frontier-code-2.0/data.json",
     description: "FrontierCode 2.0 Leaderboard · Best reasoning mode",
-    chart: true,
+    views: TABLE_CHART,
+    nameLabel: "Model",
+    textField: { key: "Harness", width: 14, minWidth: 56 },
+    // The site's table has no provider column.
+    hideProvider: true,
     columns: [
       col("intelligence", "Score", "i", "percent"),
       col("pass", "Pass rate", "a", "percent", false, 11),
@@ -81,9 +101,10 @@ export const BOARDS: Board[] = [
     source: "slopalytics.com",
     url: "https://slopalytics.com/",
     description: "Intelligence and compute per index task",
-    chart: true,
+    views: TABLE_CHART,
+    nameLabel: "Model",
     columns: [
-      col("intelligence", "Intelligence", "i", "number", false, 13),
+      col("intelligence", "Intelligence", "i", "number", false, 13, { short: "Intel" }),
       col("price", "$/task", "p", "money", true),
       col("time", "Time/task", "t", "duration", true, 11),
       col("tokens", "Tokens", "u", "tokens", true),
@@ -97,7 +118,9 @@ export const BOARDS: Board[] = [
     source: "live.aitracker.bot",
     url: "https://live.aitracker.bot/api/model-pages",
     description: "New releases and leaks, with their evidence",
-    chart: false,
+    views: ["table"],
+    nameLabel: "Model",
+    textField: { key: "Stage", width: 8 },
     columns: [
       col("published", "Last seen UTC", "t", "date", false, 18),
       col("posts", "Posts", "", "number", false, 7),
@@ -111,7 +134,8 @@ export const BOARDS: Board[] = [
     source: "aihot.news",
     url: "https://aihot.news/api/v1/hot-topics",
     description: "AIHOT · 热门 AI 事件 · Top 10",
-    chart: false,
+    views: ["table"],
+    nameLabel: "Topic",
     columns: [
       col("rank", "Rank", "i", "number", true, 7),
       col("sources", "Sources", "", "number", false, 9),
@@ -127,7 +151,9 @@ export const BOARDS: Board[] = [
     source: "aihot.news",
     url: "https://aihot.news/api/v1/dailies/latest",
     description: "AIHOT · 最新日报 · Sections then flashes",
-    chart: false,
+    views: ["table"],
+    nameLabel: "Story",
+    textField: { key: "Section", width: 14, minWidth: 56 },
     columns: [
       col("order", "Order", "i", "number", true, 8),
       col("published", "Published UTC", "", "date", false, 18),
@@ -140,10 +166,18 @@ export const BOARDS: Board[] = [
     source: "aihot.news",
     url: "https://aihot.news/api/v1/codex-resets",
     description: "Usage resets and credits · Calendar dates in UTC",
-    chart: true,
+    views: ["calendar", "table"],
+    nameLabel: "Event",
+    textField: { key: "Status", width: 10 },
+    copyUrl: true,
     columns: [col("published", "Announced UTC", "t", "date", false, 18)],
   },
 ];
+
+/** The view that `m` selects after `view`. */
+export function nextView(board: Board, view: View): View {
+  return board.views[(board.views.indexOf(view) + 1) % board.views.length] ?? "table";
+}
 
 export function formatValue(value: number | null | undefined, format: MetricFormat): string {
   if (value == null || !Number.isFinite(value)) return "-";

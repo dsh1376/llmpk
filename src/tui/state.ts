@@ -1,4 +1,4 @@
-import { BOARDS, type BoardId, type Row, visibleRows } from "../model.ts";
+import { BOARDS, type BoardId, type Row, type View, visibleRows } from "../model.ts";
 
 export interface BoardState {
   rows: Row[];
@@ -12,7 +12,7 @@ export interface BoardState {
   sort: string;
   ascending: boolean;
   selectedId?: string;
-  view: "table" | "chart";
+  view: View;
 }
 export type BoardStates = Record<BoardId, BoardState>;
 export function initialStates(): BoardStates {
@@ -25,7 +25,7 @@ export function initialStates(): BoardStates {
         filter: "",
         sort: board.columns[0]?.key ?? "published",
         ascending: board.columns[0]?.ascending ?? false,
-        view: board.id === "resets" ? "chart" : "table",
+        view: board.views[0] ?? "table",
       },
     ]),
   ) as unknown as BoardStates;

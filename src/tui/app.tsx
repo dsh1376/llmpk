@@ -1,7 +1,7 @@
 import { useApp, useInput, usePaste, useStdin, useStdout, useWindowSize } from "ink";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { loadBoard } from "../data/client.ts";
-import { BOARDS, type BoardId } from "../model.ts";
+import { BOARDS, type BoardId, nextView } from "../model.ts";
 import {
   BODY_TOP,
   bodyHeightFor,
@@ -147,7 +147,7 @@ export function App({ initialData, initialBoard = 0, mouse = true, demo = false 
   };
   const copy = (url: boolean) => {
     const row = rows[selected];
-    const value = url || board?.id === "resets" ? row?.url : row?.name;
+    const value = url || board?.copyUrl ? row?.url : row?.name;
     if (!value) return notice("No value to copy");
     stdout.write(`\x1b]52;c;${Buffer.from(value).toString("base64")}\x07`);
     notice(url ? "URL copied via OSC 52" : "Copied via OSC 52");
@@ -207,8 +207,7 @@ export function App({ initialData, initialBoard = 0, mouse = true, demo = false 
       if (demo) notice("Fixture preview: no network requests");
       else void reload(board.id);
     } else if (input === "z") setCompact(!compact);
-    else if (input === "m" && board.chart)
-      patch(board.id, (s) => ({ ...s, view: s.view === "table" ? "chart" : "table" }));
+    else if (input === "m") patch(board.id, (s) => ({ ...s, view: nextView(board, s.view) }));
     else if (key.return) {
       setPanel("details");
       setPanelOffset(0);
@@ -264,7 +263,7 @@ export function App({ initialData, initialBoard = 0, mouse = true, demo = false 
       return;
     }
     const mainWidth = width - detailPaneWidth(width, height);
-    const list = state.view === "table" || (board.chart && board.id !== "resets");
+    const list = state.view !== "calendar";
     if (event.x >= mainWidth || event.y < BODY_TOP || event.y >= bodyBottom || !list) return;
     const { header, capacity } = listGeometry(bodyHeight);
     const rowTop = BODY_TOP + (header ? 1 : 0);

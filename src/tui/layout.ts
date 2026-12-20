@@ -83,7 +83,6 @@ export const RANK_WIDTH = 5;
 
 export interface TableLayout {
   columns: Column[];
-  nameLabel: string;
   nameWidth: number;
   providerWidth: number;
   gap: number;
@@ -104,17 +103,8 @@ export function tableLayout(
     base?.format === "date" && width < 60 ? { ...base, label: "UTC date", width: 12 } : base;
   const columns: Column[] = active ? [active] : [];
   const textField =
-    board.id === "tracker"
-      ? { key: "Stage", width: 8 }
-      : board.id === "resets"
-        ? { key: "Status", width: 10 }
-        : board.id === "daily" && width >= 56
-          ? { key: "Section", width: 14 }
-          : board.id === "frontier" && width >= 56
-            ? { key: "Harness", width: 14 }
-            : undefined;
-  // FrontierCode mirrors the site's table, which has no provider column.
-  const providerWidth = board.id !== "frontier" && width >= (textField ? 94 : 76) ? 14 : 0;
+    board.textField && width >= (board.textField.minWidth ?? 0) ? board.textField : undefined;
+  const providerWidth = !board.hideProvider && width >= (textField ? 94 : 76) ? 14 : 0;
   let remaining =
     width -
     RANK_WIDTH -
@@ -131,11 +121,11 @@ export function tableLayout(
     columns.push(column);
     remaining -= column.width + gap;
   }
-  const barWidth = board.chart && active && active.format !== "date" && remaining >= 34 ? 8 : 0;
+  const barWidth =
+    board.views.includes("chart") && active && active.format !== "date" && remaining >= 34 ? 8 : 0;
   remaining -= barWidth;
   return {
     columns,
-    nameLabel: board.id === "frontier" ? "Model" : "Model / event",
     nameWidth: Math.max(5, remaining),
     providerWidth,
     gap,

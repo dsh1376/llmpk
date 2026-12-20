@@ -62,7 +62,7 @@ test("header sort hit regions match the rendered metric columns", () => {
     const layout = tableLayout(board, mainWidth - 3, states.aa.sort, false);
     for (const { column, x } of metricPositions(layout))
       expect(header.slice(1 + x, 1 + x + column.width).trim()).toStartWith(
-        column.label === "Intelligence" ? "Intel" : column.label,
+        column.short ?? column.label,
       );
   }
 });
@@ -123,6 +123,27 @@ test("partial reset history is labeled and does not claim complete 90-day statis
   expect(output).not.toContain("90d:");
   expect(output).not.toContain("Median gap:");
 });
+test("the m hint names the view it switches to", () => {
+  const states = demoStates();
+  const frame = (active: number, view: "table" | "chart" | "calendar") => {
+    const id = BOARDS[active]?.id ?? "aa";
+    return renderToString(
+      <Screen
+        width={120}
+        height={24}
+        active={active}
+        states={{ ...states, [id]: { ...states[id], view } }}
+      />,
+      { columns: 120 },
+    );
+  };
+  expect(frame(0, "table")).toContain("m chart");
+  expect(frame(0, "chart")).toContain("m table");
+  expect(frame(6, "calendar")).toContain("m table");
+  expect(frame(6, "table")).toContain("m calendar");
+  expect(frame(3, "table")).not.toContain("m table");
+});
+
 test("all boards fit narrow and wide terminals in both views", async () => {
   const states = initialStates();
   for (const [i, board] of BOARDS.entries())
@@ -137,8 +158,8 @@ test("all boards fit narrow and wide terminals in both views", async () => {
   for (const width of [36, 60, 80, 120, 160]) {
     for (const height of [8, 24, 40]) {
       for (const [active, board] of BOARDS.entries()) {
-        for (const view of ["table", "chart"] as const) {
-          const state = { ...states[board.id], view: board.chart ? view : ("table" as const) };
+        for (const view of board.views) {
+          const state = { ...states[board.id], view };
           const output = renderToString(
             <Screen
               width={width}

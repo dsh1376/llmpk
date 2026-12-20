@@ -1,6 +1,6 @@
 // biome-ignore-all lint/suspicious/noArrayIndexKey: Text lines, parts and calendar cells are stateless grid positions.
 import { Box, Text } from "ink";
-import { BOARDS, type Board, type Column, formatValue, type Row } from "../model.ts";
+import { BOARDS, type Board, formatValue, nextView, type Row } from "../model.ts";
 import { HELP } from "./help.ts";
 import {
   BRAND,
@@ -164,12 +164,6 @@ function wrapValue(text: string, width: number, style: Part | undefined): Line[]
   return wrap(text, width).map((line) => [{ ...style, text: line }]);
 }
 
-const metricLabel = (board: Board, column: Column) =>
-  board.id === "aa" && column.key === "price"
-    ? "Blend 7:2:1 /M"
-    : board.id === "aa" && column.key === "cache"
-      ? "Cache discount"
-      : column.label;
 const metricMax = (state: BoardState, key: string) =>
   Math.max(0, ...state.rows.map((row) => row.metrics[key] ?? 0));
 
@@ -189,7 +183,7 @@ export function detailLines(board: Board, state: BoardState, width: number): Lin
     ).map((text): Line => [{ text, color: MUTED }]),
   );
   const labels = [
-    ...board.columns.map((column) => metricLabel(board, column)),
+    ...board.columns.map((column) => column.detail ?? column.label),
     ...Object.keys(row.fields),
   ];
   const labelWidth = Math.min(17, Math.max(8, ...labels.map((label) => widthOf(label) + 2)));
@@ -209,14 +203,19 @@ export function detailLines(board: Board, state: BoardState, width: number): Lin
           const room = width - labelWidth - widthOf(text) - 1;
           const max = metricMax(state, column.key);
           const line: Line =
-            active && board.chart && column.format !== "date" && value != null && room >= 4 && max
+            active &&
+            board.views.includes("chart") &&
+            column.format !== "date" &&
+            value != null &&
+            room >= 4 &&
+            max
               ? [
                   style,
                   { text: " " },
                   ...meter(value / max, Math.min(14, room), row.color || ACCENT),
                 ]
               : [style];
-          return { label: metricLabel(board, column), value: line, plain: text };
+          return { label: column.detail ?? column.label, value: line, plain: text };
         }),
         width,
         labelWidth,
@@ -326,7 +325,7 @@ function Table({
   const metricCells = (row: Row | undefined): Line =>
     metricPositions(layout).flatMap(({ column }, j): Line => {
       const active = column.key === state.sort;
-      let text = column.label === "Intelligence" ? "Intel" : column.label;
+      let text = column.short ?? column.label;
       let color: string | undefined = active ? ACCENT : MUTED;
       if (row) {
         const value = row.metrics[column.key];
@@ -382,7 +381,7 @@ function Table({
           width={width - 1}
           line={[
             { text: fit(fit("#", RANK_WIDTH - 1, true), RANK_WIDTH), color: MUTED },
-            { text: fit(layout.nameLabel, layout.nameWidth), color: MUTED },
+            { text: fit(board.nameLabel, layout.nameWidth), color: MUTED },
             { text: gap },
             ...textCell(undefined),
             ...providerCell(undefined, false),
@@ -710,8 +709,7 @@ export function Screen({
   const mainWidth = width - detailWidth;
   const column = board.columns.find((column) => column.key === state.sort);
   const { tabs, spinner, health } = screenTabs(width, active, states, frame);
-  const chartLabel = board.id === "resets" ? "calendar" : "chart";
-  const mode = panel || (state.view === "chart" ? chartLabel : "table");
+  const mode = panel || state.view;
 
   // Tab bar: brand, numbered tabs and source health.
   const tabLine: Line = [
@@ -788,8 +786,8 @@ export function Screen({
           ["/", "search"],
           ["?", "help"],
           ["q", "quit"],
-          ...(board.chart
-            ? [["m", state.view === "table" ? chartLabel : "table"] as [string, string]]
+          ...(board.views.length > 1
+            ? [["m", nextView(board, state.view)] as [string, string]]
             : []),
           ["Enter", "details"],
           ["r", "reload"],
@@ -929,9 +927,9 @@ export function Screen({
                     ]}
                   />
                 </Box>
-              ) : state.view === "chart" && board.id === "resets" ? (
+              ) : state.view === "calendar" ? (
                 <Calendar state={state} width={mainWidth} height={bodyHeight} now={now} />
-              ) : state.view === "chart" && board.chart ? (
+              ) : state.view === "chart" ? (
                 <Chart board={board} state={state} width={mainWidth} height={bodyHeight} />
               ) : (
                 <Table
