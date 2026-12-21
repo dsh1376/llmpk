@@ -37,7 +37,8 @@ const MIN_TICK_WIDTH = 4;
 const X_PADDING = 0.06;
 
 /** A cell shows only its highest layer. */
-const LAYER = { grid: 1, leader: 2, line: 3, point: 4, selectedLine: 5, selectedPoint: 6 };
+const LAYER = { grid: 1, leader: 2, line: 3, selectedLine: 4, point: 5, selectedPoint: 6 };
+const MARKS = "▲■◆○△□◇+×*o^xsvwU#@%&?";
 /** Braille dot bits by column and row inside a cell. */
 const DOT_BITS = [
   [1, 2, 4, 64],
@@ -54,6 +55,7 @@ interface Entry {
   best: ChartPoint;
   ink: Ink;
   selected: boolean;
+  mark?: string;
 }
 interface Tick {
   value: number;
@@ -103,7 +105,20 @@ function visibleEntries(series: ChartSeries[], options: LineChartOptions): Entry
     }))
     .toSorted((a, b) => b.best.y - a.best.y);
   let room = chartCapacity(options.width, options.height) - 1;
-  return entries.filter((entry) => entry.selected || room-- > 0);
+  const visible: Entry[] = entries.filter((entry) => entry.selected || room-- > 0);
+  // Reuse the label margin for a point shape when models share a provider color.
+  const counts = new Map<string, number>();
+  for (const entry of visible) {
+    if (!entry.series.color) continue;
+    const key = inkKey(entry.ink);
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  let next = 0;
+  for (const entry of visible) {
+    if (entry.series.color && (counts.get(inkKey(entry.ink)) ?? 0) > 1)
+      entry.mark = entry.selected ? "●" : MARKS[next++ % MARKS.length];
+  }
+  return visible;
 }
 
 function scoreRange(values: number[], rows: number): Range {
@@ -194,7 +209,7 @@ function drawLeader(grid: Cell[][], { entry, row: labelRow }: Label, scale: Scal
   const middle = labelRow * 4 + 1.5;
   drawSegment(grid, [start, scale.y(entry.best.y)], [end, middle], LAYER.leader, "rule");
 }
-function drawSeries(grid: Cell[][], { series, ink, selected }: Entry, scale: Scale) {
+function drawSeries(grid: Cell[][], { series, ink, selected, mark }: Entry, scale: Scale) {
   const lineLayer = selected ? LAYER.selectedLine : LAYER.line;
   const pointLayer = selected ? LAYER.selectedPoint : LAYER.point;
   const dots = series.points.map((point): [number, number] => [scale.x(point.x), scale.y(point.y)]);
@@ -205,7 +220,7 @@ function drawSeries(grid: Cell[][], { series, ink, selected }: Entry, scale: Sca
   for (const [x, y] of dots) {
     const cell = grid[row(y)]?.[column(x)];
     if (cell && paint(cell, pointLayer, ink))
-      Object.assign(cell, { glyph: selected ? "●" : "•", ink, bold: selected });
+      Object.assign(cell, { glyph: selected ? "●" : (mark ?? "•"), ink, bold: selected });
   }
 }
 
@@ -234,14 +249,14 @@ function placeLabels(entries: Entry[], scale: Scale, rows: number): Label[] {
     row: Math.max(0, Math.min(last, starts[i] ?? 0)) + i,
   }));
 }
-function labelPart({ series, ink, selected }: Entry, width: number): Part {
+function labelPart({ series, ink, selected, mark }: Entry, width: number): Part {
   const text = ellipsis(series.label, width - 2);
   return selected
-    ? { text: fit(`▌${text}`, width), color: ink, bold: true, bg: "selected" }
-    : { text: ` ${text}`, color: ink };
+    ? { text: fit(`${mark ?? ""}▌${text}`, width), color: ink, bold: true, bg: "selected" }
+    : { text: `${mark ?? ""} ${text}`, color: ink };
 }
 
-const inkKey = (ink?: Ink) => (typeof ink === "object" ? `${ink.dark}/${ink.light}` : ink);
+const inkKey = (ink?: Ink) => (typeof ink === "object" ? `${ink.dark}/${ink.light}` : (ink ?? ""));
 /** Join cells of one style. A blank cell shows no style, so it joins any run. */
 function runs(cells: Cell[]): Line {
   const line: Line = [];
@@ -300,7 +315,7 @@ function labelHits(labels: Label[], x: number, width: number): Hit[] {
     action: { type: "series", index: entry.index },
   }));
 }
-/** Three cells around each point that no other line covers. */
+/** Extend a point's target one cell to each side, stopping at other points. */
 function pointHits(grid: Cell[][], { series, index, selected }: Entry, scale: Scale, left: number) {
   const layer = selected ? LAYER.selectedPoint : LAYER.point;
   return series.points.flatMap((point): Hit[] => {
@@ -308,8 +323,8 @@ function pointHits(grid: Cell[][], { series, index, selected }: Entry, scale: Sc
     const y = row(scale.y(point.y));
     const cells = grid[y];
     if (!cells || cells[x]?.layer !== layer) return [];
-    const from = Math.max(0, x - 1);
-    const to = Math.min(cells.length, x + 2);
+    const from = (cells[x - 1]?.layer ?? Infinity) < LAYER.point ? x - 1 : x;
+    const to = (cells[x + 1]?.layer ?? Infinity) < LAYER.point ? x + 2 : x + 1;
     return [{ x: left + from, y: y + 1, width: to - from, action: { type: "series", index } }];
   });
 }

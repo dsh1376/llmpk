@@ -125,6 +125,8 @@ These keys work while no details or help panel is open.
 
 The Slopalytics chart opens with the models that the site shows by default, plus the selected one. The FrontierCode chart shows the best 12 models, plus the selected one. A filter replaces these with its matches. Below 56 columns or in very short terminals, only the selected model is drawn.
 
+When lines share a provider color, match the point shape to the symbol beside the model name. The selected model uses bold dots (`●`). If points share a cell, select the model by its label or use the arrow keys. The mode table in details shows the values for each point.
+
 On narrow terminals, inactive tabs shorten to their numbers so all seven stay visible. A tab shows a spinner while its source loads and `!` after a failure.
 
 ## Data sources

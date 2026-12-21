@@ -139,7 +139,8 @@ export function rankingLayout(
   const mode = longest ? Math.max(5, Math.min(narrow ? 6 : 11, longest + 1)) : 0;
   const text =
     board.textField && width >= (board.textField.minWidth ?? 0) ? board.textField : undefined;
-  const reserve = narrow ? 14 : 22;
+  // Leave room for rollout cost beside the harness, even with a six-letter mode.
+  const reserve = narrow ? 14 : text ? 20 : 22;
   let name = width - lead - mode - (text ? text.width + 1 : 0);
   const chosen = new Set<Column>();
   for (const column of board.columns.toSorted(

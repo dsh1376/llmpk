@@ -235,13 +235,20 @@ export function nextView(board: Board, view: View): View {
   return board.views[(board.views.indexOf(view) + 1) % board.views.length] ?? "table";
 }
 
-export function formatValue(value: number | null | undefined, format: MetricFormat): string {
+export function formatValue(
+  value: number | null | undefined,
+  format: MetricFormat,
+  digits?: number,
+): string {
   if (value == null || !Number.isFinite(value)) return "-";
   switch (format) {
-    case "money":
-      return value > 0 && value < 0.01 ? "<$0.01" : `$${value.toFixed(2)}`;
+    case "money": {
+      const precision = digits ?? 2;
+      const unit = 1 / 10 ** precision;
+      return value > 0 && value < unit ? `<$${unit}` : `$${value.toFixed(precision)}`;
+    }
     case "percent":
-      return `${(value * 100).toFixed(1)}%`;
+      return `${(value * 100).toFixed(digits ?? 1)}%`;
     // The limits are the values that round up to the next unit.
     case "tokens":
       return value >= 999_950

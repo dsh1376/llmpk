@@ -442,6 +442,50 @@ describe("lines", () => {
     expect(glyphs(block, "•").some(({ cell }) => cell.bold)).toBe(false);
   });
 
+  test("same-color models repeat distinct point shapes beside their labels", () => {
+    const block = lineChart(
+      [alpha, { ...beta, color: alpha.color }, gamma],
+      options({ selected: 2 }),
+    );
+    const marks = ["Alpha", "Beta"].map((label) => {
+      const { x, y } = find(block, label);
+      const cells = cellsOf(block.lines[y] ?? []);
+      expect(cells[x - 1]?.char).toBe(" ");
+      const mark = cells[x - 2]?.char ?? "";
+      expect(mark.trim()).not.toBe("");
+      const points = glyphs(block, mark).filter((point) => point.x < x - 2);
+      expect(points).toHaveLength(3);
+      for (const point of points)
+        expect(click(block, point.x, point.y)).toEqual({
+          type: "series",
+          index: label === "Alpha" ? 0 : 1,
+        });
+      return mark;
+    });
+    expect(new Set(marks).size).toBe(2);
+  });
+
+  test("the selected label identifies its dot among same-color lines", () => {
+    const block = lineChart([alpha, { ...beta, color: alpha.color }], options());
+    expect(textOf(block).join("\n")).toContain("●▌Alpha");
+  });
+
+  test("the selected line leaves other models' points visible and clickable", () => {
+    const across = series(
+      "Across",
+      [
+        [1, 50],
+        [100, 50],
+      ],
+      "#ff0000",
+    );
+    const middle = series("Middle", [[10, 50]], "#00ff00");
+    const block = lineChart([across, middle], options());
+    const points = glyphs(block, "•", "#00ff00");
+    expect(points).toHaveLength(1);
+    for (const { x, y } of points) expect(click(block, x, y)).toEqual({ type: "series", index: 1 });
+  });
+
   test("the selected series covers an identical one", () => {
     const twin = { ...alpha, label: "Twin", color: { dark: "#123456" } };
     for (const input of [
@@ -509,6 +553,16 @@ describe("clicks", () => {
         for (const offset of [-1, 0, 1])
           expect(click(block, x + offset, y)).toEqual({ type: "series", index });
     expect(click(block, 40, 1)).toBeUndefined();
+  });
+
+  test("clicking adjacent points selects the model at the pointer", () => {
+    const left = series("Left", [[1, 50]], "#ff0000");
+    const right = series("Right", [[1.05, 50]], "#00ff00");
+    const block = lineChart([left, right], options());
+    const a = glyphs(block, "●")[0];
+    const b = glyphs(block, "•")[0];
+    expect(b?.x).toBe((a?.x ?? 0) + 1);
+    expect(click(block, b?.x ?? -1, b?.y ?? -1)).toEqual({ type: "series", index: 1 });
   });
 
   test("the selected series wins where targets overlap", () => {

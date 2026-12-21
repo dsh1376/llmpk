@@ -167,6 +167,25 @@ test("FrontierCode shows the harness and keeps the site's metric order", () => {
   );
 });
 
+test("FrontierCode fits score and rollout cost together at 80 columns", () => {
+  const rows = demoStates().frontier.rows;
+  rows.push(model("Fable", { mode: "xhigh", metrics: { intelligence: 0.5 } }));
+  const output = frame("frontier", 80, 24, { state: { rows } });
+  expect(output.split("\n")[1]).toMatch(/Score ↓.*Cost/);
+  expect(output).toMatch(/Claude Opus 5\.5.*45\.5%.*\$12\.82/);
+});
+
+test("FrontierCode mode comparisons preserve score and cost precision", () => {
+  for (const [width, height] of [
+    [80, 24],
+    [140, 36],
+  ] as const) {
+    const output = frame("frontier", width, height, { panel: "details" });
+    expect(output).toMatch(/max +45\.45%.*\$12\.821/);
+    expect(output).toMatch(/low +14\.72%.*\$0\.746/);
+  }
+});
+
 test("search keeps each row's rank from the unfiltered sort", () => {
   const output = frame("aa", 120, 20, { state: { filter: "qwen" } });
   expect(output).toMatch(/▌\s+3 ▪ Qwen/);

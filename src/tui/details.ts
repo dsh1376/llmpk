@@ -101,8 +101,10 @@ function modeLines(board: Board, state: BoardState, row: Row, width: number): Li
         cell(modeLabel(item.mode) || "-", nameWidth, style),
         ...columns.map((column) => {
           const value = item.metrics[column.key];
+          // Keep the source precision for differences and ratios between rollout modes.
+          const digits = row.modes ? (column.format === "money" ? 3 : 2) : undefined;
           return cell(
-            formatValue(value, column.format),
+            formatValue(value, column.format, digits),
             column.width + 1,
             value == null ? { color: "muted" } : style,
             true,
