@@ -17,10 +17,24 @@ function boardKeys(board: Board): [string, string][] {
   const keys: [string, string][] = [];
   if (board.columns.length > 1 || board.groupField || board.layout === "calendar")
     keys.push(["← →  h l", horizontal(board)]);
-  if (board.layout !== "calendar") keys.push(["o", "Reverse the order"]);
-  if (board.views.length > 1) keys.push(["m", "Switch table and chart"]);
+  if (board.layout !== "calendar")
+    keys.push([
+      "o",
+      board.chart?.kind === "lines" ? "Reverse the table order" : "Reverse the order",
+    ]);
+  if (board.views.length > 1)
+    keys.push([
+      "m",
+      board.views.includes("pareto") ? "Table → chart → Pareto frontier" : "Switch table and chart",
+    ]);
   if (board.chart?.kind === "lines") keys.push(["← → in chart", "Change the X axis"]);
-  if (board.variants) keys.push(["v", "Best mode of each model / all modes"]);
+  if (board.views.includes("pareto"))
+    keys.push(["← → in Pareto", "Previous / next option by cost"]);
+  if (board.variants)
+    keys.push([
+      board.chart?.kind === "lines" ? "v in table" : "v",
+      "Best mode of each model / all modes",
+    ]);
   return keys;
 }
 const NOTES: Record<string, string[]> = {
@@ -33,6 +47,7 @@ const NOTES: Record<string, string[]> = {
     "Cost, time and output tokens are per intelligence-index task.",
     "Details mark an AA estimate with ~.",
     "The chart opens with the site's default models and the selected one. A filter replaces them.",
+    "Pareto compares all matching modes by cost per task. Each step up in cost sets a new high score. Exact ties stay together.",
   ],
   tracker: ["Release and leak evidence, sorted by last sighting."],
   hot: ["Titles and summaries are in Chinese."],

@@ -156,6 +156,25 @@ test("m switches chart and table, and arrows change the model and the X axis", a
   expect(app.lastFrame()).toMatch(/▌\s+2 ▪ GPT-6 Astra/);
 });
 
+test("Slopalytics cycles through Pareto and carries the chosen mode back to the table", async () => {
+  const app = start(100, 30, { initialBoard: 2 });
+  await frameUntil(app, "m chart");
+  await app.keys("m", RIGHT);
+  expect(app.lastFrame()).toContain("m pareto");
+  await app.keys("m");
+  expect(app.lastFrame()).toContain("Pareto frontier");
+  expect(app.lastFrame()).toMatch(/Claude Opus 5\.5\s+low\s+\$0\.551\d*\s+42\.31/);
+  expect(app.lastFrame()).toContain(" 2/2");
+  await app.keys(LEFT);
+  expect(app.lastFrame()).toContain(" 1/2");
+  await app.keys("o", "v", "m");
+  expect(app.line(1)).toContain("Intel ↓");
+  expect(app.lastFrame()).toMatch(/▌\s+2 ▪ Claude Opus 5\.5\s+low/);
+  expect(app.lastFrame()).toContain(" 2/3");
+  await app.keys("m");
+  expect(app.lastFrame()).toContain("Time / task");
+});
+
 test("v shows the best mode of each model and keeps the model selected", async () => {
   const app = start(120, 24);
   await frameUntil(app, " 1/4");

@@ -238,6 +238,66 @@ const slopRows = (count: number, featured: (i: number) => boolean = () => false)
 const seriesOf = (rows: Row[], state: Partial<BoardState> = {}) =>
   screenView(props("slop", 140, 36, { state: { rows, view: "chart", ...state } })).chart;
 
+test("Pareto compares every matching mode at raw precision and keeps exact ties", () => {
+  const point = (id: string, price: number | null, intelligence: number | null) =>
+    model(id, { model: id.split("-")[0], metrics: { price, intelligence } });
+  const state: BoardState = {
+    ...demoStates().slop,
+    view: "pareto",
+    bestOnly: true,
+    axis: "time",
+    rows: [
+      point("b-low", 1, 20),
+      point("a-high", 1.0001, 21.001),
+      point("free", 0, 10),
+      point("b-max", 2, 21.001),
+      point("a-low", 1, 21),
+      point("tie", 1, 21),
+      point("unknown", null, 90),
+      point("missing", 0, null),
+    ],
+  };
+  expect(rowsFor(state).map((row) => row.id)).toEqual(["free", "a-low", "tie", "a-high"]);
+  expect(rowsFor({ ...state, filter: "b-" }).map((row) => row.id)).toEqual(["b-low", "b-max"]);
+});
+
+test("Pareto links free and paid points to the matching rows and fits a small terminal", () => {
+  const rows = slopRows(1);
+  rows.unshift(model("free", { mode: "non-reasoning", metrics: { price: 0, intelligence: 55 } }));
+  const options = { state: { rows, view: "pareto" as const, selectedId: "s0-low" } };
+  const output = frame("slop", 80, 24, options);
+  const view = screenView(props("slop", 80, 24, options));
+  expect(output).toContain("Pareto frontier");
+  expect(output).toMatch(/free\s+none\s+\$0\s+55/);
+  for (const [index, mode] of ["none", "low", "max"].entries()) {
+    const hits = view.hits.filter((hit) => hit.action.type === "row" && hit.action.index === index);
+    expect(hits).toHaveLength(2);
+    const [point, item] = hits.map((hit) => hitText(output, hit));
+    expect(point).toContain(index === 1 ? "●" : "•");
+    expect(item).toContain(mode);
+  }
+  const small = frame("slop", 36, 8, options);
+  expect(small).toContain("Pareto");
+  expect(small).toMatch(/Series 0\s+low\s+\$1\s+61/);
+  expect(frame("slop", 80, 24, { state: { view: "pareto", filter: "Apertus" } })).toContain(
+    "No matching row has both cost and intelligence",
+  );
+});
+
+test("small Slopalytics views identify Pareto and distinguish close costs", () => {
+  expect(frame("slop", 36, 8, { state: { view: "chart" } })).toContain("m pareto");
+  const rows = [
+    model("one", { mode: "medium", metrics: { price: 1.01357, intelligence: 57.24 } }),
+    model("two", { mode: "max", metrics: { price: 1.01438, intelligence: 57.26 } }),
+  ];
+  const options = { state: { rows, view: "pareto" as const } };
+  expect(frame("slop", 48, 12, options)).toMatch(/Pareto( frontier)?\s+Mode/);
+  const small = frame("slop", 36, 8, options);
+  expect(small).toContain("$1.0136");
+  expect(small).toContain("$1.0144");
+  expect(small).toContain("m table");
+});
+
 test("the line chart shows the site's default models and adds the selected one", () => {
   const rows = slopRows(20, (i) => i < 5);
   expect(seriesOf(rows)?.series.map((item) => item.label)).toEqual(

@@ -154,12 +154,13 @@ export function App({
       return next ? { ...state, selectedId: next.row.id } : state;
     });
   };
-  /** The horizontal axis of the view: metric, X axis, section or month. */
+  /** Move along the horizontal axis of the current view. */
   const moveAcross = (delta: number) => {
     if (!board) return;
     patch(board.id, (state) => {
       const rows = rowsFor(state);
       const at = selectedIndex(state, rows);
+      if (state.view === "pareto") return selectRow(state, at + delta);
       if (state.view === "chart" && board.chart?.kind === "lines") {
         const { axes } = board.chart;
         const next = axes.indexOf(axisFor(board, state)) + delta + axes.length;
@@ -261,8 +262,14 @@ export function App({
       return;
     }
     if (input === "/") setEditing(true);
-    else if (input === "v" && board.variants && !chart) patch(board.id, toggleBestOnly);
-    else if (input === "m") patch(board.id, (s) => ({ ...s, view: nextView(board, s.view) }));
+    else if (input === "v" && board.variants && !chart && state.view !== "pareto")
+      patch(board.id, toggleBestOnly);
+    else if (input === "m")
+      patch(board.id, (s) => {
+        const next = nextView(board, s.view);
+        const selectedId = next === "pareto" ? (s.selectedId ?? view.row?.id) : s.selectedId;
+        return { ...s, view: next, selectedId };
+      });
     else if (key.return && rows.length) openPanel("details");
     else if (across) for (let i = 0; i < times; i++) moveAcross(across);
     else if (input === "j" || key.downArrow) move(times);
@@ -271,7 +278,7 @@ export function App({
     else if (key.pageUp) move(-10);
     else if (input === "g" || key.home) move(-Number.MAX_SAFE_INTEGER);
     else if (input === "G" || key.end) move(Number.MAX_SAFE_INTEGER);
-    else if (input === "o" && !chart && board.layout !== "calendar")
+    else if (input === "o" && !chart && state.view !== "pareto" && board.layout !== "calendar")
       patch(board.id, (s) => ({
         ...s,
         ascending: !s.ascending,

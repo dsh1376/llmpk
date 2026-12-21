@@ -1,6 +1,6 @@
 // biome-ignore-all lint/suspicious/noArrayIndexKey: Lines and parts are stateless grid positions.
 import { Box, Text } from "ink";
-import { BOARDS, type Board, formatValue, nextView, type Row } from "../model.ts";
+import { BOARDS, type Board, formatValue, matchingRows, nextView, type Row } from "../model.ts";
 import { calendarView } from "./calendar.ts";
 import { detailLines, helpLines } from "./details.ts";
 import { feedHeight, feedList } from "./feed.ts";
@@ -16,7 +16,14 @@ import {
   widthOf,
   wrap,
 } from "./layout.ts";
-import { barChart, chartSeries, rankingTable, scoreChart, seriesSummary } from "./ranking.ts";
+import {
+  barChart,
+  chartSeries,
+  paretoView,
+  rankingTable,
+  scoreChart,
+  seriesSummary,
+} from "./ranking.ts";
 import {
   axisFor,
   type BoardState,
@@ -124,6 +131,7 @@ function mainView(
     return board.layout === "feed"
       ? feedList(board, state, width, height, divider)
       : rankingTable(board, state, width, height, divider);
+  if (state.view === "pareto") return paretoView(state, width, height, divider);
   if (state.view === "chart" && !chart) return barChart(board, state, width, height, divider);
   const inner = width - (divider ? 1 : 0);
   const rows = rowsFor(state);
@@ -188,6 +196,13 @@ function emptyBody(board: Board, state: BoardState, props: ScreenProps, height: 
     { ...style, text: value },
   ];
   const lines: Line[] = height >= 8 ? [[]] : [];
+  if (state.view === "pareto" && matchingRows(state.rows, state.filter).length)
+    return [
+      ...lines,
+      ...wrap("No matching row has both cost and intelligence", width - 4).map((line) =>
+        text(line, { color: "text" }),
+      ),
+    ];
   if (state.rows.length)
     return [
       ...lines,
@@ -236,29 +251,40 @@ function hintsFor(
       ["[ ]", "board", 3],
       ...end,
     ];
-  if (!count) return [["/", "edit", 0], ["Esc", "clear", 0], ...end];
   const small = width < 54;
   const lines = state.view === "chart" && board.chart?.kind === "lines";
-  const horizontal = lines
-    ? "x axis"
-    : board.layout === "calendar"
-      ? "month"
-      : board.groupField
-        ? "section"
-        : board.columns.length > 1
-          ? "metric"
-          : "";
+  const pareto = state.view === "pareto";
   const next = nextView(board, state.view);
+  const preferView = small && board.views.includes("pareto");
+  const switchView: Hint[] = next === state.view ? [] : [["m", next, preferView ? 1 : 3]];
+  if (!count)
+    return [
+      ["/", "edit", 0],
+      ...(state.filter ? [["Esc", "clear", 0] as Hint] : []),
+      ...(pareto ? switchView : []),
+      ...end,
+    ];
+  const horizontal = pareto
+    ? "cost"
+    : lines
+      ? "x axis"
+      : board.layout === "calendar"
+        ? "month"
+        : board.groupField
+          ? "section"
+          : board.columns.length > 1
+            ? "metric"
+            : "";
   return [
     ["↑↓", lines ? "model" : board.item, 5],
     ...(horizontal ? [["←→", horizontal, 4] as Hint] : []),
     ["/", small ? "find" : "filter", 0],
-    ["Enter", small ? "info" : board.reading ? "read" : "details", 0],
+    ["Enter", small ? "info" : board.reading ? "read" : "details", preferView ? 2 : 0],
     ...(state.filter ? [["Esc", "clear", 3] as Hint] : []),
-    ...(next === state.view ? [] : [["m", next, 3] as Hint]),
+    ...switchView,
     ...end,
-    ...(board.layout === "calendar" || lines ? [] : [["o", "reverse", 7] as Hint]),
-    ...(board.variants && !lines
+    ...(board.layout === "calendar" || lines || pareto ? [] : [["o", "reverse", 7] as Hint]),
+    ...(board.variants && !lines && !pareto
       ? [["v", state.bestOnly ? "all modes" : "best modes", 6] as Hint]
       : []),
     ["r", "reload", 8],

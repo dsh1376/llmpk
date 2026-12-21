@@ -4,7 +4,7 @@ export const VERSION = manifest.version;
 
 export type BoardId = "aa" | "frontier" | "slop" | "tracker" | "hot" | "daily" | "resets";
 export type MetricFormat = "number" | "money" | "percent" | "tokens" | "duration" | "date";
-export type View = "table" | "chart" | "calendar";
+export type View = "table" | "chart" | "pareto" | "calendar";
 /** Screen family. It selects the list renderer and what Left and Right change. */
 export type Layout = "ranking" | "feed" | "calendar";
 export interface Column {
@@ -148,7 +148,7 @@ export const BOARDS: Board[] = [
     url: "https://slopalytics.com/",
     description: "Intelligence and compute per index task",
     layout: "ranking",
-    views: TABLE_CHART,
+    views: [...TABLE_CHART, "pareto"],
     chart: { kind: "lines", axes: ["price", "time", "tokens"] },
     item: "row",
     nameLabel: "Model",
@@ -269,19 +269,43 @@ export function formatValue(
   }
 }
 
-export function visibleRows(rows: Row[], filter: string, sort: string, ascending: boolean): Row[] {
+export function matchingRows(rows: Row[], filter: string): Row[] {
   const terms = filter.toLocaleLowerCase().split(/\s+/).filter(Boolean);
-  return rows
-    .filter((row) => {
-      const text =
-        `${row.name} ${row.provider} ${Object.values(row.fields).join(" ")} ${row.summary ?? ""}`.toLocaleLowerCase();
-      return terms.every((term) => text.includes(term));
-    })
-    .sort((a, b) => {
-      const av = a.metrics[sort];
-      const bv = b.metrics[sort];
-      if (av == null) return bv == null ? 0 : 1;
-      if (bv == null) return -1;
-      return ascending ? av - bv : bv - av;
-    });
+  if (!terms.length) return rows.slice();
+  return rows.filter((row) => {
+    const text =
+      `${row.name} ${row.provider} ${Object.values(row.fields).join(" ")} ${row.summary ?? ""}`.toLocaleLowerCase();
+    return terms.every((term) => text.includes(term));
+  });
+}
+
+export function visibleRows(rows: Row[], filter: string, sort: string, ascending: boolean): Row[] {
+  return matchingRows(rows, filter).sort((a, b) => {
+    const av = a.metrics[sort];
+    const bv = b.metrics[sort];
+    if (av == null) return bv == null ? 0 : 1;
+    if (bv == null) return -1;
+    return ascending ? av - bv : bv - av;
+  });
+}
+
+type PricedRow = Row & { metrics: { price: number; intelligence: number } };
+
+/** At each cost keep only new high scores, including all ties at the same cost. */
+export function paretoRows(rows: Row[], filter: string): PricedRow[] {
+  const candidates = matchingRows(rows, filter).filter((row): row is PricedRow => {
+    const { price, intelligence } = row.metrics;
+    return price != null && price >= 0 && Number.isFinite(price) && Number.isFinite(intelligence);
+  });
+  candidates.sort(
+    (a, b) => a.metrics.price - b.metrics.price || b.metrics.intelligence - a.metrics.intelligence,
+  );
+  let best = -Infinity;
+  let cost = -Infinity;
+  return candidates.filter(({ metrics: { price, intelligence } }) => {
+    if (intelligence <= best) return intelligence === best && price === cost;
+    best = intelligence;
+    cost = price;
+    return true;
+  });
 }

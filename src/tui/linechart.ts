@@ -16,6 +16,8 @@ export interface ChartSeries {
 export interface LineChartOptions {
   width: number;
   height: number;
+  /** Connect all rows in cost order. Each row supplies one selectable point. */
+  frontier?: boolean;
   /** Index of the highlighted series. */
   selected: number;
   xTitle: string;
@@ -92,18 +94,18 @@ export function chartCapacity(width: number, height: number): number {
   return hasLabels(width, height) ? plotRows(height) : 1;
 }
 
-/** The drawn series, best score first. The selected series always stays. */
+/** Keep the complete frontier or the highest scoring series and the selection. */
 function visibleEntries(series: ChartSeries[], options: LineChartOptions): Entry[] {
   const selected = Math.max(0, Math.min(series.length - 1, options.selected));
-  const entries = series
-    .map((item, index) => ({
-      index,
-      series: item,
-      best: item.points.reduce((best, point) => (point.y > best.y ? point : best)),
-      ink: item.color ?? "text",
-      selected: index === selected,
-    }))
-    .toSorted((a, b) => b.best.y - a.best.y);
+  const entries = series.map((item, index) => ({
+    index,
+    series: item,
+    best: item.points.reduce((best, point) => (point.y > best.y ? point : best)),
+    ink: item.color ?? "text",
+    selected: index === selected,
+  }));
+  if (options.frontier) return entries;
+  entries.sort((a, b) => b.best.y - a.best.y);
   let room = chartCapacity(options.width, options.height) - 1;
   const visible: Entry[] = entries.filter((entry) => entry.selected || room-- > 0);
   // Reuse the label margin for a point shape when models share a provider color.
@@ -316,7 +318,13 @@ function labelHits(labels: Label[], x: number, width: number): Hit[] {
   }));
 }
 /** Extend a point's target one cell to each side, stopping at other points. */
-function pointHits(grid: Cell[][], { series, index, selected }: Entry, scale: Scale, left: number) {
+function pointHits(
+  grid: Cell[][],
+  { series, index, selected }: Entry,
+  scale: Scale,
+  left: number,
+  type: "series" | "row",
+) {
   const layer = selected ? LAYER.selectedPoint : LAYER.point;
   return series.points.flatMap((point): Hit[] => {
     const x = column(scale.x(point.x));
@@ -325,14 +333,14 @@ function pointHits(grid: Cell[][], { series, index, selected }: Entry, scale: Sc
     if (!cells || cells[x]?.layer !== layer) return [];
     const from = (cells[x - 1]?.layer ?? Infinity) < LAYER.point ? x - 1 : x;
     const to = (cells[x + 1]?.layer ?? Infinity) < LAYER.point ? x + 2 : x + 1;
-    return [{ x: left + from, y: y + 1, width: to - from, action: { type: "series", index } }];
+    return [{ x: left + from, y: y + 1, width: to - from, action: { type, index } }];
   });
 }
 
 /** Score against logarithmic cost, with one line per series through its reasoning modes. */
 export function lineChart(series: ChartSeries[], options: LineChartOptions): Block {
   const { width, height } = options;
-  const labeled = hasLabels(width, height);
+  const labeled = !options.frontier && hasLabels(width, height);
   const entries = visibleEntries(series, options);
   if (!entries.length) {
     const blank = Array.from({ length: height - 1 }, (): Line => []);
@@ -356,14 +364,18 @@ export function lineChart(series: ChartSeries[], options: LineChartOptions): Blo
   const labelWidth = labeled ? Math.min(Math.floor(width * LABEL_SHARE), longest + 2) : 0;
   const columns = Math.max(1, width - left - labelWidth);
 
-  // A log axis has no place for free models, so they share the cheapest position.
+  // Reserve a separate position for free options before the logarithmic axis.
   const positive = points.map((point) => point.x).filter((x) => x > 0);
+  const offset = options.frontier && positive.length < points.length ? 5 : 0;
   const costs = costRange(positive.length ? positive : [1]);
-  const logs = logRange(costs, columns, labeled);
+  const logs = logRange(costs, columns - offset, labeled);
   const scale: Scale = {
-    x: (value) =>
-      ((Math.log10(value > 0 ? value : costs.low) - logs.low) / (logs.high - logs.low)) *
-      (columns * 2 - 1),
+    x: (value) => {
+      if (offset && value === 0) return 2;
+      const fraction =
+        (Math.log10(value > 0 ? value : costs.low) - logs.low) / (logs.high - logs.low);
+      return offset * 2 + fraction * ((columns - offset) * 2 - 1);
+    },
     y: (value) => ((scores.high - value) / (scores.high - scores.low)) * (rows * 4 - 1),
   };
 
@@ -374,6 +386,13 @@ export function lineChart(series: ChartSeries[], options: LineChartOptions): Blo
   for (const y of tickLabels.keys()) drawGridline(grid[y] ?? []);
   const labels = labeled ? placeLabels(entries, scale, rows) : [];
   for (const label of labels) drawLeader(grid, label, scale);
+  if (options.frontier) {
+    const dot = (p: ChartPoint): [number, number] => [scale.x(p.x), scale.y(p.y)];
+    for (const [i, point] of points.entries()) {
+      const previous = points[i - 1];
+      if (previous) drawSegment(grid, dot(previous), dot(point), LAYER.line, "muted");
+    }
+  }
   const selectedLast = entries.toSorted((a, b) => Number(a.selected) - Number(b.selected));
   for (const entry of selectedLast) drawSeries(grid, entry, scale);
 
@@ -393,13 +412,16 @@ export function lineChart(series: ChartSeries[], options: LineChartOptions): Blo
     label: clean(options.formatX(value)),
     x: left + column(scale.x(value)),
   }));
+  if (offset) xTicks.unshift({ label: options.formatX(0), x: left + column(scale.x(0)) });
   const axis: Line = [{ text: costAxis(xTicks, left, left + columns), color: "muted" }];
   if (labeled) axis.push({ text: ` ${ellipsis(options.xTitle, labelWidth - 2)}`, color: "strong" });
   return {
     lines: [titleLine(options, labeled), ...plot, axis],
     hits: [
       ...labelHits(labels, left + columns, labelWidth),
-      ...selectedLast.flatMap((entry) => pointHits(grid, entry, scale, left)),
+      ...selectedLast.flatMap((entry) =>
+        pointHits(grid, entry, scale, left, options.frontier ? "row" : "series"),
+      ),
     ],
   };
 }

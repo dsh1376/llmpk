@@ -3,6 +3,7 @@ import {
   type Board,
   type BoardId,
   type Column,
+  paretoRows,
   type Row,
   type View,
   visibleRows,
@@ -60,6 +61,7 @@ function rankedRows(state: BoardState): Row[] {
   return rows.filter((row) => best.get(modelKey(row)) === row);
 }
 export function rowsFor(state: BoardState): Row[] {
+  if (state.view === "pareto") return paretoRows(state.rows, state.filter);
   return visibleRows(rankedRows(state), state.filter, state.sort, state.ascending);
 }
 /** 1-based position of each row under the current sort, ignoring the filter. */

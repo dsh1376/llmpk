@@ -103,6 +103,7 @@ At startup llmpk asks the terminal for its background color and picks the matchi
 |------|--------|
 | Rankings, Hot | Sort by the previous / next metric |
 | FrontierCode and Slopalytics charts | Change the X axis |
+| Slopalytics Pareto frontier | Select the previous / next option by cost per task |
 | Daily | Previous / next section |
 | Codex Resets | Previous / next month with events |
 | Full details | Previous / next item |
@@ -115,7 +116,7 @@ These keys work while no details or help panel is open.
 
 | Key | Action |
 |-----|--------|
-| `m` | Switch between table and chart on boards 1-3 |
+| `m` | Cycle through table and chart on boards 1–3. Slopalytics adds the Pareto frontier after the chart |
 | `v` | On AA and in the Slopalytics table, show only the best mode of each model for the current metric, or all modes |
 | `/` | Edit the active board's filter |
 | `Backspace` | Delete the last filter character, including combined characters |
@@ -126,6 +127,10 @@ These keys work while no details or help panel is open.
 The Slopalytics chart opens with the models that the site shows by default, plus the selected one. The FrontierCode chart shows the best 12 models, plus the selected one. A filter replaces these with its matches. Below 56 columns or in very short terminals, only the selected model is drawn.
 
 When lines share a provider color, match the point shape to the symbol beside the model name. The selected model uses bold dots (`●`). If points share a cell, select the model by its label or use the arrow keys. The mode table in details shows the values for each point.
+
+Press `3`, then `m` twice from the table to see the **Pareto frontier**. Read down to the last cost within your budget for the highest intelligence score you can afford. Each higher cost sets a new high score. Exact ties share a point and keep separate rows. Click a point or a row to select a model and reasoning mode.
+
+The frontier compares all modes that match `/`, including free options. It skips rows without a cost or score. Table sorting, `v` and the chart's X axis do not change the comparison. Small terminals show the list alone.
 
 On narrow terminals, inactive tabs shorten to their numbers so all seven stay visible. A tab shows a spinner while its source loads and `!` after a failure.
 

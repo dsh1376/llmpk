@@ -1,4 +1,11 @@
-import { type Board, type Column, formatValue, type MetricFormat, type Row } from "../model.ts";
+import {
+  type Board,
+  type Column,
+  formatValue,
+  type MetricFormat,
+  paretoRows,
+  type Row,
+} from "../model.ts";
 import {
   EMPTY_SQUARE,
   meterCells,
@@ -29,6 +36,7 @@ import {
   pad,
   scrollbar,
   scrollHits,
+  shift,
   swatch,
 } from "./text.ts";
 import type { Ink } from "./theme.ts";
@@ -57,16 +65,16 @@ export function metricCell(row: Row, column: Column, state: BoardState): Part {
 }
 
 /** Rows below one header line, with a scrollbar or pane divider in the last column. */
-function rankingList(
+function rankingList<T extends Row>(
   state: BoardState,
+  rows: T[],
   width: number,
   height: number,
   divider: boolean,
   header: Line,
-  render: (row: Row, chosen: boolean, rank: number) => Line,
+  render: (row: T, chosen: boolean, rank: number) => Line,
 ): Block {
-  const rows = rowsFor(state);
-  const ranks = ranksFor(state);
+  const ranks = state.view === "pareto" ? undefined : ranksFor(state);
   const selected = selectedIndex(state, rows);
   const capacity = Math.max(1, height - 1);
   const start = windowStart(selected, rows.length, capacity);
@@ -79,7 +87,7 @@ function rankingList(
     const index = start + y - 1;
     const row = rows[index];
     const chosen = index === selected;
-    const line = row ? render(row, chosen, ranks.get(row.id) ?? index + 1) : [];
+    const line = row ? render(row, chosen, ranks?.get(row.id) ?? index + 1) : [];
     lines.push([...pad(line, width - 1, chosen && row ? "selected" : undefined), ...edge(y)]);
     if (row) hits.push({ x: 0, y, width: width - 1, action: { type: "row", index } });
   }
@@ -99,7 +107,8 @@ export function rankingTable(
   height: number,
   divider: boolean,
 ): Block {
-  const layout = rankingLayout(board, rowsFor(state), width - 1, state.sort);
+  const rows = rowsFor(state);
+  const layout = rankingLayout(board, rows, width - 1, state.sort);
   const narrow = width - 1 < NARROW;
   const { text } = layout;
   const header: Line = [
@@ -110,7 +119,7 @@ export function rankingTable(
     ...(layout.provider ? [cell("Provider", layout.provider, { color: "muted" })] : []),
     ...layout.columns.flatMap((column) => [{ text: " " }, columnHeader(column, state)]),
   ];
-  const block = rankingList(state, width, height, divider, header, (row, chosen, rank) => [
+  const block = rankingList(state, rows, width, height, divider, header, (row, chosen, rank) => [
     gutter(chosen),
     { text: `${rank}`.padStart(3), color: "muted" },
     { text: " " },
@@ -182,7 +191,7 @@ export function barChart(
     },
     { text: narrow ? "" : `   ${direction}`, color: "muted" },
   ];
-  const block = rankingList(state, width, height, divider, header, (row, chosen, rank) => {
+  const block = rankingList(state, rows, width, height, divider, header, (row, chosen, rank) => {
     const value = row.metrics[column.key];
     const filled = value == null || !max ? 0 : meterCells(value / max, bar);
     return [
@@ -222,6 +231,70 @@ const tick = (format: MetricFormat) => (value: number) =>
   format === "money"
     ? `$${+value.toPrecision(3)}`
     : formatValue(value, format).replace(/\.0(?=\D|$)/, "");
+function frontierPrice(price: number, width: number): string {
+  for (let digits = 5; digits > 0; digits--) {
+    const text = `$${+price.toPrecision(digits)}`;
+    if (text.length <= width) return text;
+  }
+  return `$${price.toExponential(0)}`;
+}
+
+/** The list stays usable when points overlap or the terminal has no space for a plot. */
+export function paretoView(
+  state: BoardState,
+  width: number,
+  height: number,
+  divider: boolean,
+): Block {
+  const rows = paretoRows(state.rows, state.filter);
+  const narrow = width < NARROW;
+  const distinct = rows[0]?.metrics.price !== rows.at(-1)?.metrics.price;
+  const plot = !narrow && height >= 11 && distinct ? Math.min(14, Math.ceil(height * 0.4)) : 0;
+  const mode = narrow ? 5 : width < 64 ? 9 : 11;
+  const cost = narrow ? 8 : 13;
+  const score = narrow ? 6 : width < 64 ? 8 : 15;
+  const name = width - 3 - mode - cost - score;
+  const muted = { color: "muted" } as const;
+  const header: Line = [
+    { text: " " },
+    cell(plot ? "Model" : name < 15 ? "Pareto" : "Pareto frontier", name + 1, muted),
+    cell("Mode", mode, muted),
+    cell(narrow ? "$/task ↑" : "Cost/task ↑", cost, muted, true),
+    cell(width < 64 ? "Intel" : "Intelligence", score, muted, true),
+  ];
+  const list = rankingList(state, rows, width, height - plot, divider, header, (row, chosen) => [
+    gutter(chosen),
+    cell(row.model ?? row.name, name, nameStyle(chosen, swatch(row))),
+    { text: " " },
+    cell(modeLabel(row.mode, narrow) || (row.mode === "default" ? "default" : "-"), mode),
+    cell(frontierPrice(row.metrics.price, cost - 1), cost, nameStyle(chosen), true),
+    cell(row.metrics.intelligence.toFixed(2), score, nameStyle(chosen), true),
+  ]);
+  if (!plot) return list;
+  const inner = width - Number(divider);
+  const chart = lineChart(
+    rows.map((row) => ({
+      label: row.name,
+      color: swatch(row),
+      points: [{ mode: row.mode ?? "", x: row.metrics.price, y: row.metrics.intelligence }],
+    })),
+    {
+      frontier: true,
+      selected: selectedIndex(state, rows),
+      width: inner,
+      height: plot,
+      yTitle: "Pareto frontier · Intelligence",
+      xTitle: "Cost/task (log)",
+      formatX: tick("money"),
+      formatY: tick("number"),
+    },
+  );
+  const lines = divider
+    ? chart.lines.map((line): Line => [...pad(line, inner), { text: "│", color: "rule" }])
+    : chart.lines;
+  return { lines: [...lines, ...list.lines], hits: [...chart.hits, ...shift(list.hits, 0, plot)] };
+}
+
 /** Small charts draw only the selected model, but the arrow keys still reach every model. */
 export function chartSeries(
   board: Board,
