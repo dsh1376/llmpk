@@ -48,8 +48,8 @@ try {
       ]);
       const lines = output.split("\n");
       if (
-        !output.includes(board.label) ||
-        !output.includes("FIXTURE PREVIEW") ||
+        !output.includes(board.short) ||
+        !output.includes("demo data") ||
         lines.length > height ||
         lines.some((line) => Bun.stringWidth(line) > width)
       )

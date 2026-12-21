@@ -2,43 +2,45 @@ import { useApp, useInput, usePaste, useStdin, useStdout, useWindowSize } from "
 import { useCallback, useEffect, useRef, useState } from "react";
 import { loadBoard } from "../data/client.ts";
 import { BOARDS, type BoardId, nextView } from "../model.ts";
+import { monthStep } from "./calendar.ts";
+import { clean, graphemes } from "./layout.ts";
+import { Frame, type Panel, SPINNER, screenView } from "./screen.tsx";
 import {
-  BODY_TOP,
-  bodyHeightFor,
-  clean,
-  detailPaneWidth,
-  graphemes,
-  listGeometry,
-  metricPositions,
-  sortHints,
-  tableLayout,
-} from "./layout.ts";
-import { detailLines, helpLines, Screen, SPINNER, screenTabs } from "./screen.tsx";
-import {
+  axisFor,
   type BoardState,
   type BoardStates,
   changeSort,
+  groupStep,
   initialStates,
   type MouseEvent,
   mouseDecoder,
   rowsFor,
   selectedIndex,
   selectRow,
-  windowStart,
+  seriesFor,
+  toggleBestOnly,
 } from "./state.ts";
+import type { Action } from "./text.ts";
+import type { Theme } from "./theme.ts";
 
 interface AppProps {
   initialData?: BoardStates;
   initialBoard?: number;
   mouse?: boolean;
   demo?: boolean;
+  theme?: Theme;
 }
-export function App({ initialData, initialBoard = 0, mouse = true, demo = false }: AppProps) {
+export function App({
+  initialData,
+  initialBoard = 0,
+  mouse = true,
+  demo = false,
+  theme = "dark",
+}: AppProps) {
   const [states, setStates] = useState(initialData ?? initialStates);
   const [active, setActive] = useState(initialBoard);
   const [editing, setEditing] = useState(false);
-  const [compact, setCompact] = useState(false);
-  const [panel, setPanel] = useState<"help" | "details">();
+  const [panel, setPanel] = useState<Panel>();
   const [panelOffset, setPanelOffset] = useState(0);
   const [message, setMessage] = useState("");
   const [frame, setFrame] = useState(0);
@@ -120,27 +122,58 @@ export function App({ initialData, initialBoard = 0, mouse = true, demo = false 
   };
   const state = board ? states[board.id] : states.aa;
   const rows = rowsFor(state);
-  const selected = selectedIndex(state, rows);
-  const bodyHeight = bodyHeightFor(
+  const view = screenView({
+    width,
     height,
-    Boolean(board && !panel && rows.length && sortHints(board, width, height).length),
-  );
-  const bodyBottom = BODY_TOP + bodyHeight;
-  const panelLength =
-    panel === "help" && board
-      ? helpLines(board, width - 4).length
-      : panel === "details" && board
-        ? detailLines(board, state, width - 4).length
-        : 0;
+    active,
+    states,
+    editing,
+    panel,
+    panelOffset,
+    message,
+    demo,
+    frame,
+  });
+  const { chart, panelMax } = view;
   const scrollPanel = (delta: number) =>
-    setPanelOffset((offset) =>
-      Math.max(0, Math.min(Math.max(0, panelLength - bodyHeight), offset + delta)),
-    );
+    setPanelOffset((offset) => Math.max(0, Math.min(panelMax, offset + delta)));
   useEffect(() => {
-    setPanelOffset((offset) => Math.max(0, Math.min(offset, panelLength - bodyHeight)));
-  }, [panelLength, bodyHeight]);
+    setPanelOffset((offset) => Math.min(offset, panelMax));
+  }, [panelMax]);
+  const openPanel = (next: Panel | undefined) => {
+    setPanel(next);
+    setPanelOffset(0);
+  };
   const move = (delta: number) => {
-    if (board) patch(board.id, (state) => selectRow(state, selectedIndex(state) + delta));
+    if (!board) return;
+    // Several keys can arrive before the next render, so read the position from the state.
+    patch(board.id, (state) => {
+      if (!chart) return selectRow(state, selectedIndex(state) + delta);
+      const { series, selected } = seriesFor(board, state, chart.capacity);
+      const next = series[Math.max(0, Math.min(series.length - 1, selected + delta))];
+      return next ? { ...state, selectedId: next.row.id } : state;
+    });
+  };
+  /** The horizontal axis of the view: metric, X axis, section or month. */
+  const moveAcross = (delta: number) => {
+    if (!board) return;
+    patch(board.id, (state) => {
+      const rows = rowsFor(state);
+      const at = selectedIndex(state, rows);
+      if (state.view === "chart" && board.chart?.kind === "lines") {
+        const { axes } = board.chart;
+        const next = axes.indexOf(axisFor(board, state)) + delta + axes.length;
+        return { ...state, axis: axes[next % axes.length] };
+      }
+      if (board.layout === "calendar") return selectRow(state, monthStep(rows, at, delta));
+      if (board.groupField) return selectRow(state, groupStep(rows, at, board.groupField, delta));
+      const { columns } = board;
+      const next = columns.findIndex((column) => column.key === state.sort) + delta;
+      const column = columns[(next + columns.length) % columns.length];
+      return column && column.key !== state.sort
+        ? changeSort(state, column.key, column.ascending ?? false)
+        : state;
+    });
   };
   const setFilter = (update: (filter: string) => string) => {
     if (board)
@@ -154,7 +187,7 @@ export function App({ initialData, initialBoard = 0, mouse = true, demo = false 
       });
   };
   const copy = (url: boolean) => {
-    const row = rows[selected];
+    const { row } = view;
     const value = url || board?.copyUrl ? row?.url : row?.name;
     if (!value) return notice("No value to copy");
     stdout.write(`\x1b]52;c;${Buffer.from(value).toString("base64")}\x07`);
@@ -166,7 +199,11 @@ export function App({ initialData, initialBoard = 0, mouse = true, demo = false 
     },
     { isActive: editing },
   );
-  useInput((input, key) => {
+  useInput((typed, key) => {
+    // A slow connection can deliver a held key as one text.
+    const repeated = !editing && /^([hjkl])\1+$/.test(typed);
+    const input = repeated ? typed.slice(0, 1) : typed;
+    const times = repeated ? typed.length : 1;
     if (key.ctrl && input === "c") {
       exit();
       return;
@@ -177,6 +214,7 @@ export function App({ initialData, initialBoard = 0, mouse = true, demo = false 
       return;
     }
     if (editing) {
+      if (key.escape) setFilter(() => "");
       if (key.return || key.escape) setEditing(false);
       else if (key.backspace || key.delete)
         setFilter((filter) =>
@@ -185,133 +223,115 @@ export function App({ initialData, initialBoard = 0, mouse = true, demo = false 
       else if (!key.ctrl && !key.meta && input) setFilter((filter) => filter + input);
       return;
     }
+    if (!key.escape && (key.ctrl || key.meta) && input) return;
     if (input === "q") {
       exit();
       return;
     }
     if (key.escape) {
-      if (panel) {
-        setPanel(undefined);
-        setPanelOffset(0);
-      } else exit();
+      if (panel) openPanel(undefined);
+      else if (state.filter) setFilter(() => "");
       return;
     }
-    if (input === "?" || input === "h") {
-      setPanel(panel === "help" ? undefined : "help");
-      setPanelOffset(0);
+    if (input === "?") {
+      openPanel(panel === "help" ? undefined : "help");
+      return;
+    }
+    const across = key.leftArrow || input === "h" ? -1 : key.rightArrow || input === "l" ? 1 : 0;
+    if (/^[1-7]$/.test(input)) return switchBoard(Number(input) - 1);
+    if (input === "]" || (key.tab && !key.shift)) return switchBoard(active + 1);
+    if (input === "[" || (key.tab && key.shift)) return switchBoard(active - 1);
+    if (input === "r") {
+      if (demo) notice("Demo data: no network requests");
+      else void reload(board.id);
       return;
     }
     if (panel) {
-      if (key.return && panel === "details") setPanel(undefined);
-      else if (panel === "details" && (key.leftArrow || key.rightArrow)) {
-        const delta = key.rightArrow ? 1 : -1;
-        if (rows[selected + delta]) {
-          move(delta);
-          setPanelOffset(0);
-        }
-      } else if (input === "j" || key.downArrow) scrollPanel(1);
-      else if (input === "k" || key.upArrow) scrollPanel(-1);
+      if (key.return && panel === "details") openPanel(undefined);
+      else if (panel === "details" && across) {
+        move(across * times);
+        setPanelOffset(0);
+      } else if (input === "j" || key.downArrow) scrollPanel(times);
+      else if (input === "k" || key.upArrow) scrollPanel(-times);
       else if (key.pageDown) scrollPanel(10);
       else if (key.pageUp) scrollPanel(-10);
       else if (input === "g" || key.home) setPanelOffset(0);
-      else if (input === "G" || key.end) setPanelOffset(Math.max(0, panelLength - bodyHeight));
+      else if (input === "G" || key.end) setPanelOffset(panelMax);
       else if (input === "y" || input === "Y") copy(input === "Y");
       return;
     }
-    if (/^[1-7]$/.test(input)) switchBoard(Number(input) - 1);
-    else if (input === "]" || (key.tab && !key.shift)) switchBoard(active + 1);
-    else if (input === "[" || (key.tab && key.shift)) switchBoard(active - 1);
-    else if (input === "/") setEditing(true);
-    else if (input === "r") {
-      if (demo) notice("Fixture preview: no network requests");
-      else void reload(board.id);
-    } else if (input === "z") setCompact(!compact);
+    if (input === "/") setEditing(true);
+    else if (input === "v" && board.variants && !chart) patch(board.id, toggleBestOnly);
     else if (input === "m") patch(board.id, (s) => ({ ...s, view: nextView(board, s.view) }));
-    else if (key.return && rows.length) {
-      setPanel("details");
-      setPanelOffset(0);
-    } else if (input === "j" || key.downArrow) move(1);
-    else if (input === "k" || key.upArrow) move(-1);
+    else if (key.return && rows.length) openPanel("details");
+    else if (across) for (let i = 0; i < times; i++) moveAcross(across);
+    else if (input === "j" || key.downArrow) move(times);
+    else if (input === "k" || key.upArrow) move(-times);
     else if (key.pageDown) move(10);
     else if (key.pageUp) move(-10);
-    else if (input === "g" || key.home) patch(board.id, (s) => selectRow(s, 0));
-    else if (input === "G" || key.end) patch(board.id, (s) => selectRow(s, rowsFor(s).length - 1));
-    else if (input === "o")
+    else if (input === "g" || key.home) move(-Number.MAX_SAFE_INTEGER);
+    else if (input === "G" || key.end) move(Number.MAX_SAFE_INTEGER);
+    else if (input === "o" && !chart && board.layout !== "calendar")
       patch(board.id, (s) => ({
         ...s,
         ascending: !s.ascending,
         selectedId: s.selectedId ?? rowsFor(s)[0]?.id,
       }));
     else if (input === "y" || input === "Y") copy(input === "Y");
+  });
+  const act = (action: Action) => {
+    if (!board) return;
+    if (action.type === "tab") return switchBoard(action.index);
+    if (action.type === "panel") {
+      // The bar of the side pane also gives it the focus.
+      if (!panel) setPanel("details");
+      return setPanelOffset(Math.round(action.ratio * panelMax));
+    }
+    setPanelOffset(0);
+    if (action.type === "series") {
+      const id = chart?.series[action.index]?.row.id;
+      if (id) patch(board.id, (s) => ({ ...s, selectedId: id }));
+    } else if (action.type === "month") moveAcross(action.delta);
+    else if (action.type === "row") patch(board.id, (s) => selectRow(s, action.index));
+    else if (action.type === "scroll")
+      patch(board.id, (s) => selectRow(s, Math.round(action.ratio * (rowsFor(s).length - 1))));
     else {
-      const column = input
-        ? board.columns.find((column) => column.hotkey && column.hotkey === input)
-        : undefined;
+      const column = board.columns.find((column) => column.key === action.key);
       if (column) patch(board.id, (s) => changeSort(s, column.key, column.ascending ?? false));
     }
-  });
+  };
   const mouseHandler = useRef<(event: MouseEvent) => void>(() => undefined);
+  /** The scrollbar that the pressed button holds. */
+  const grabbed = useRef<Action["type"]>(undefined);
   mouseHandler.current = (event) => {
-    if (!board || editing || width < 36 || height < 8 || event.released) return;
-    if (event.button === 64 || event.button === 65) {
-      if (panel) scrollPanel(event.button === 64 ? -1 : 1);
-      else move(event.button === 64 ? -1 : 1);
+    if (event.released) grabbed.current = undefined;
+    if (editing || event.released) return;
+    // Bits 4, 8 and 16 are Shift, Alt and Ctrl. Bit 32 reports motion.
+    const button = event.button & ~(4 | 8 | 16);
+    if (button === 64 || button === 65) {
+      const delta = button === 64 ? -1 : 1;
+      if (panel) scrollPanel(delta);
+      else move(delta);
       return;
     }
-    if ((event.button & 3) !== 0) return;
-    if (panel) {
-      if (
-        event.x === width - 2 &&
-        event.y >= BODY_TOP &&
-        event.y < bodyBottom &&
-        panelLength > bodyHeight
-      )
-        setPanelOffset(
-          Math.round(
-            ((event.y - BODY_TOP) / Math.max(1, bodyHeight - 1)) * (panelLength - bodyHeight),
-          ),
-        );
-      return;
-    }
-    if (event.y === 0) {
-      const { tabs } = screenTabs(width, active, states, frame);
-      const item = tabs.items.find(
-        (item) => event.x >= item.x && event.x < item.x + Bun.stringWidth(item.text),
+    if (button === 32) {
+      // Only a scrollbar follows a drag. The list moves under the pointer after a click.
+      const bar = view.hits.filter((hit) => hit.action.type === grabbed.current);
+      const nearest = bar.reduce<(typeof bar)[number] | undefined>(
+        (best, hit) =>
+          best && Math.abs(best.y - event.y) <= Math.abs(hit.y - event.y) ? best : hit,
+        undefined,
       );
-      if (item) switchBoard(item.index);
+      if (nearest) act(nearest.action);
       return;
     }
-    const mainWidth = width - detailPaneWidth(width, height);
-    const list = state.view !== "calendar";
-    if (event.x >= mainWidth || event.y < BODY_TOP || event.y >= bodyBottom || !list) return;
-    const { header, capacity } = listGeometry(bodyHeight);
-    const rowTop = BODY_TOP + (header ? 1 : 0);
-    if (
-      state.view === "table" &&
-      event.x === mainWidth - 2 &&
-      event.y >= rowTop &&
-      event.y < rowTop + capacity &&
-      rows.length > capacity
-    ) {
-      patch(board.id, (s) =>
-        selectRow(
-          s,
-          Math.round(((event.y - rowTop) / Math.max(1, capacity - 1)) * (rows.length - 1)),
-        ),
-      );
-      return;
-    }
-    if (header && event.y === BODY_TOP) {
-      if (state.view !== "table") return;
-      const layout = tableLayout(board, mainWidth - 3, state.sort, compact);
-      const hit = metricPositions(layout).find(
-        ({ column, x }) => event.x >= 1 + x && event.x < 1 + x + column.width,
-      );
-      if (hit) patch(board.id, (s) => changeSort(s, hit.column.key, hit.column.ascending ?? false));
-    } else {
-      const index = windowStart(selected, rows.length, capacity) + event.y - rowTop;
-      if (index < rows.length) patch(board.id, (s) => selectRow(s, index));
-    }
+    if (button !== 0) return;
+    const hit = view.hits.findLast(
+      ({ x, y, width }) => event.y === y && event.x >= x && event.x < x + width,
+    );
+    const type = hit?.action.type;
+    grabbed.current = type === "scroll" || type === "panel" ? type : undefined;
+    if (hit) act(hit.action);
   };
   useEffect(() => {
     if (!mouse || !(stdout as NodeJS.WriteStream).isTTY) return;
@@ -326,19 +346,5 @@ export function App({ initialData, initialBoard = 0, mouse = true, demo = false 
       stdout.write("\x1b[?1006l\x1b[?1002l\x1b[?1000l");
     };
   }, [mouse, stdin, stdout]);
-  return (
-    <Screen
-      width={width}
-      height={height}
-      active={active}
-      states={states}
-      compact={compact}
-      editing={editing}
-      panel={panel}
-      panelOffset={panelOffset}
-      message={message}
-      demo={demo}
-      frame={frame}
-    />
-  );
+  return <Frame view={view} width={width} height={height} theme={theme} />;
 }

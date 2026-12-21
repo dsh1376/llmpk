@@ -278,5 +278,9 @@ export async function loadBoard(
     return { rows: parseSource(id, body, navigation), cached: false };
   }
   const rows = parseSource(id, body);
-  return { rows, cached: false };
+  const warning =
+    id === "slop" && !rows.some((row) => row.featured)
+      ? "The site's default chart models are unavailable: its palette data changed"
+      : undefined;
+  return { rows, cached: false, warning };
 }

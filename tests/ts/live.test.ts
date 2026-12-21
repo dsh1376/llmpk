@@ -34,18 +34,34 @@ for (const board of BOARDS) {
           expect(result.rows.filter((row) => row.fields.Released !== "-").length).toBeGreaterThan(
             100,
           );
+          const pairs = result.rows.map((row) => JSON.stringify([row.model, row.mode]));
+          expect(new Set(pairs).size).toBe(pairs.length);
         } else if (board.id === "tracker")
           expect(result.rows.every((row) => row.metrics.published !== null)).toBe(true);
         else if (board.id === "resets")
           expect(result.rows.every((row) => row.event?.day && row.event.status !== "unknown")).toBe(
             true,
           );
-        else if (board.id === "slop")
+        else if (board.id === "slop") {
           expect(result.rows.filter((row) => row.metrics.price !== null).length).toBeGreaterThan(
             50,
           );
-        else if (board.id === "frontier")
+          const featured = result.rows.filter((row) => row.featured);
+          expect(featured.length).toBeGreaterThan(0);
+          expect(featured.every((row) => row.color && row.lightColor)).toBe(true);
+        } else if (board.id === "frontier") {
           expect(result.rows.some((row) => row.metrics.intelligence !== null)).toBe(true);
+          expect(
+            result.rows.some(
+              (row) => (row.modes ?? []).filter((mode) => mode.metrics.price != null).length >= 2,
+            ),
+          ).toBe(true);
+          // An unknown effort repeats the order of the one before it.
+          for (const row of result.rows) {
+            const orders = (row.modes ?? []).map((mode) => mode.order);
+            expect(orders).toEqual([...new Set(orders)].sort((a, b) => a - b));
+          }
+        }
       } finally {
         await rm(directory, { recursive: true, force: true });
       }

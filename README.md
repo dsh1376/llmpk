@@ -11,13 +11,16 @@ No API keys or headless browser. All seven sources load concurrently over HTTP.
 
 ## Features
 
-- Seven boards with separate filters, sort order, selection and view state.
-- Adaptive tables, provider colors, small-square meter charts and a UTC reset calendar with a 90-day summary. The active sort metric stays visible as columns narrow; wide tables add an inline meter beside it. Tracker stages, daily sections and reset statuses have colored text columns.
-- Selected-row details beside the table at 116 columns and 16 rows, with the row's rank, summary, metrics, details and link. Without the side pane, a short list with six or more spare rows shows the same preview below it. Previews omit metrics and fields that the table already shows. `Enter` opens scrollable full details at any supported size, and `←` / `→` move to the previous or next row there.
-- Search matches every word across row names, providers and details. Sorting keeps missing values last and preserves the selected row. Charts scroll with the selection.
+- Seven boards in three groups: rankings (AA, FrontierCode, Slopalytics), feeds (AI Tracker, Hot, Daily) and a reset calendar. Each board keeps its own filter, sort order, selection and view.
+- Rankings put the reasoning mode in its own column. The active metric stays visible as columns narrow.
+- FrontierCode and Slopalytics draw score against cost, tokens or time, with one line per model through its reasoning modes. AA draws horizontal bars, because its price is the same for all modes of a model.
+- Hot and Daily preview the selected story below the list, or in a wide side pane. Daily groups its stories by section. Codex Resets shows the calendar and the event list on one screen.
+- Details beside the list from 116 columns and 16 rows. On rankings they show the position in every metric, token prices and the other modes of the model. `Enter` opens scrollable full details at any supported size.
+- Search matches every word across row names, providers and details. Sorting keeps missing values last and preserves the selected row.
+- A gray palette for dark or light terminal backgrounds. Color marks only providers, chart lines and status. Provider colors are adjusted to stay readable on the background.
 - Reloads retain existing rows while fetching. Per-board errors stay visible; quitting aborts outstanding requests.
-- Mouse tabs, sortable headers, row selection, wheel scrolling and scrollbar click/drag. `--no-mouse` keeps normal terminal text selection.
-- OSC 52 clipboard support, scrollable help, compact columns and terminal resize handling down to 36 columns by 8 rows.
+- Mouse tabs, sortable headers, rows, chart labels, calendar dates, wheel scrolling and scrollbar click/drag. `--no-mouse` keeps normal terminal text selection.
+- OSC 52 clipboard support, scrollable help and terminal resize handling down to 36 columns by 8 rows.
 - Offline fixture previews and single-frame snapshots for inspection without an interactive terminal.
 
 ## Installation
@@ -66,64 +69,70 @@ bun run start --demo --snapshot --board resets --width 80 --height 24
 
 # Fetch and print only the selected board
 bun run start --snapshot --board aa
+
+# Choose the palette
+bun run start --theme light
 ```
 
 The standalone executable accepts the same options. `--help` lists CLI options; `?` opens help inside the TUI. Dates and times use UTC. A dash means the source did not provide a value.
+
+At startup llmpk asks the terminal for its background color and picks the matching palette. It uses the dark palette if the terminal does not answer within 200 ms. `--theme` skips the question. Snapshots use the dark palette unless `--theme` is set.
 
 ### Navigation
 
 | Key | Action |
 |-----|--------|
 | `q`, `Ctrl-C` | Quit |
-| `Esc` | Close details/help or finish search; otherwise quit |
+| `Esc` | Close details/help, then clear the filter. It never quits |
 | `[` / `]`, `Shift-Tab` / `Tab` | Previous / next board |
 | `1` through `7` | Select a board in the order below |
-| `j` / `k`, `↓` / `↑` | Select a row; scroll when details/help is open |
-| `PgUp` / `PgDn` | Move 10 rows or scroll 10 lines |
-| `g` / `G`, `Home` / `End` | First / last row, or start / end of an open panel |
-| `Enter` | Open full details; press again to close |
-| `←` / `→` | Previous / next row while full details are open |
+| `j` / `k`, `↓` / `↑` | Select an item; scroll when details/help is open |
+| `h` / `l`, `←` / `→` | Move along the horizontal axis of the view (see below) |
+| `PgUp` / `PgDn` | Move 10 items or scroll 10 lines |
+| `g` / `G`, `Home` / `End` | First / last item, or start / end of an open panel |
+| `Enter` | Open full details; press again to close. With a side pane, the arrow keys then scroll the pane |
 | `r` | Reload the current board |
-| `?`, `h` | Toggle help; it starts with the active board's sort keys |
-| `y` | Copy the selected label; on Resets, copy the post URL |
-| `Y` | Copy the selected row's source URL |
-| Mouse | Click tabs, headers and rows; wheel to scroll; click or drag scrollbars |
+| `?` | Toggle help; it starts with the active board's keys |
+| `y` | Copy the name; on Resets, copy the post URL |
+| `Y` | Copy the source URL of the selected item |
+| Mouse | Click tabs, headers, items, chart labels and dates; wheel to move; click or drag scrollbars |
 
-### Sorting
+`←` / `→` depend on the view:
 
-Press a metric key to sort. Press it again to reverse. Cost, time, tokens and flag rate start ascending; quality, speed, context and cache discount start descending. `o` reverses the current sort. Clicking a numeric column header also sorts it, including columns without a shortcut. At 16 or more rows, a line above the footer lists the board's sort keys when all of them fit.
+| View | Effect |
+|------|--------|
+| Rankings, Hot | Sort by the previous / next metric |
+| FrontierCode and Slopalytics charts | Change the X axis |
+| Daily | Previous / next section |
+| Codex Resets | Previous / next month with events |
+| Full details | Previous / next item |
 
-| Key | AA | FrontierCode | Slopalytics | AI Tracker | AIHOT Hot | AIHOT Daily | Codex Resets |
-|-----|----|--------------|-------------|------------|-----------|-------------|--------------|
-| `i` | Intelligence | Score | Intelligence | - | Rank | Report order | - |
-| `a` | - | Pass rate | - | - | - | - | - |
-| `s` | Speed | - | Speed | - | - | - | - |
-| `p` | Price | Cost / rollout | Cost/task | - | - | - | - |
-| `t` | - | - | Time/task | Last seen | - | - | Announced |
-| `u` | - | Output tokens | Tokens/task | - | - | - | - |
-| `c` | Context | - | - | - | - | - | - |
-| `d` | Cache discount | - | - | - | - | - | - |
-| `f` | - | Flag rate | - | - | - | - | - |
+Cost, time, tokens and flag rate start ascending; quality, speed, context and cache discount start descending. `o` reverses the order. A click on a metric header sorts by it, and a second click reverses.
 
 ### View and filter
 
+These keys work while no details or help panel is open.
+
 | Key | Action |
 |-----|--------|
-| `m` | Switch between table and chart on boards 1-3 or calendar and table on Resets. The footer names the next view. |
-| `z` | Toggle compact column spacing |
+| `m` | Switch between table and chart on boards 1-3 |
+| `v` | On AA and in the Slopalytics table, show only the best mode of each model for the current metric, or all modes |
 | `/` | Edit the active board's filter |
 | `Backspace` | Delete the last filter character, including combined characters |
-| `Enter`, `Esc` | Finish editing and keep the filter |
+| `Enter` | Finish editing and keep the filter |
+| `Esc` | Clear the filter |
 | `Ctrl-U` | Clear the filter, while editing or on the board |
 
-Tracker, Hot and Daily use tables. On narrow terminals, inactive tabs shorten to their numbers so all seven stay visible. The tab bar shows source health, and the board title line shows status, row count, sort and view. Full details remain available with `Enter` when the side pane is hidden.
+The Slopalytics chart opens with the models that the site shows by default, plus the selected one. The FrontierCode chart shows the best 12 models, plus the selected one. A filter replaces these with its matches. Below 56 columns or in very short terminals, only the selected model is drawn.
+
+On narrow terminals, inactive tabs shorten to their numbers so all seven stay visible. A tab shows a spinner while its source loads and `!` after a failure.
 
 ## Data sources
 
 | # | Board | Source | Data |
 |---|-------|--------|------|
 | 1 | AA | [Artificial Analysis models](https://artificialanalysis.ai/leaderboards/models) | Intelligence, speed, input/output/cache prices, context, release date and weights |
-| 2 | FrontierCode | [cognition.com/frontiercode](https://cognition.com/frontiercode) | FrontierCode 2.0 leaderboard columns (harness, score, pass rate, flag rate, cost per rollout, output tokens) at the best reasoning mode, plus every evaluated effort |
+| 2 | FrontierCode | [cognition.com/frontiercode](https://cognition.com/frontiercode) | FrontierCode 2.0 leaderboard columns (harness, score, pass rate, flag rate, cost per rollout, output tokens) at the best reasoning mode, plus every evaluated mode |
 | 3 | Slopalytics | [slopalytics.com](https://slopalytics.com/) | Intelligence and cost/time/output tokens per task, reasoning effort, full-run totals, token prices and context |
 | 4 | AI Tracker | [live.aitracker.bot](https://live.aitracker.bot/) ([API](https://live.aitracker.bot/developers)) | Releases and leaks, maker, last sighting, evidence counts and page URL |
 | 5 | AIHOT Hot | [aihot.news/hot](https://aihot.news/hot) ([API](https://aihot.news/api/v1/hot-topics)) | Top 10 events by rank, Chinese titles, source/signal/participant counts and links |
@@ -132,17 +141,17 @@ Tracker, Hot and Daily use tables. On narrow terminals, inactive tabs shorten to
 
 AA's cached price is `(7 × cache hit + 2 × input + output) / 10`, in USD per million tokens. The uncached blend is `(3 × input + output) / 4`; cache discount is `1 - cache hit / input`. Missing component prices leave the result unavailable. Positive prices below one cent display as `<$0.01`.
 
-Codex Resets opens on a calendar. `●` marks a reset, `◆` a credit, and `+` multiple events that day. Green means confirmed, yellow likely completed, and magenta announced. Calendar days use `confirmedAt`, otherwise `createdAt`, in UTC. Counts and median reset gaps use effective timestamps in the past 90 days. AIHOT's own calendar uses Beijing time, so a day can differ.
+`●` marks a reset, `◆` a credit, and `+` multiple events that day. Green means confirmed, yellow likely, and blue announced. Calendar days use `confirmedAt`, otherwise `createdAt`, in UTC. Counts and median reset gaps use effective timestamps in the past 90 days. AIHOT's own calendar uses Beijing time, so a day can differ.
 
-The reset API allows one full-history read per 10 minutes. Successful parsed responses are cached at `$XDG_CACHE_HOME/llmpk/codex-resets.json`, otherwise `~/.cache/llmpk/codex-resets.json`. Reload also respects this cache. On HTTP 429, llmpk saves the server's `Retry-After` deadline in `codex-resets-cooldown.json` and shows existing history with a rate-limit warning. Without valid full history, it reads the official [recent-events API](https://aihot.news/api/v1/codex-resets/recent), caches it separately in `codex-resets-recent.json`, and labels the calendar incomplete. Partial history does not show 90-day counts or gap statistics. Parse failures and other HTTP errors remain errors. Fixture previews never write the cache.
+The reset API allows one full-history read per 10 minutes. Successful parsed responses are cached at `$XDG_CACHE_HOME/llmpk/codex-resets.json`, otherwise `~/.cache/llmpk/codex-resets.json`. Reload also respects this cache. On HTTP 429, llmpk saves the server's `Retry-After` deadline in `codex-resets-cooldown.json` and shows existing history with a rate-limit warning. Without valid full history, it reads the official [recent-events API](https://aihot.news/api/v1/codex-resets/recent), caches it separately in `codex-resets-recent.json`, and labels the calendar incomplete. Partial history does not show 90-day counts or gap statistics. Parse failures and other HTTP errors remain errors. Demo mode never writes the cache.
 
 ## How it works
 
 `src/data/client.ts` fetches all boards asynchronously with Bun's native `fetch`. Each request has a 20-second timeout. Network faults and 5xx responses get up to two retries, after one and two seconds. Parse errors and 4xx responses are reported without retrying.
 
-The AA page embeds React Server Component chunks in `self.__next_f.push` calls. The parser reads `initialModels` and keeps each model ID separate. Variants share a release URL and a date from [AA navigation](https://artificialanalysis.ai/api/nav). Older pages include release dates in `modelsAndReleases`. Slopalytics supplies a hashed JavaScript bundle; llmpk parses only its restricted model-data literal syntax and never executes the downloaded bundle. Other sources use JSON.
+The AA page embeds React Server Component chunks in `self.__next_f.push` calls. The parser reads `initialModels` and keeps each model ID separate. Variants share a release URL and a date from [AA navigation](https://artificialanalysis.ai/api/nav). Older pages include release dates in `modelsAndReleases`. Slopalytics supplies a hashed JavaScript bundle; llmpk parses only the literal syntax of its model and palette data and never executes the downloaded bundle. Other sources use JSON.
 
-React manages view state; Ink renders terminal components and Yoga handles layout. Only the visible table/chart rows render. Reloads keep the selected row by ID. Source-shape errors appear on the affected board.
+React manages view state. Each view is a pure function that returns styled lines and their click targets, so drawing and mouse input share one geometry. Ink draws the lines. Only the visible rows render. Reloads keep the selected row by ID. Source-shape errors appear on the affected board.
 
 ## Building
 
@@ -164,7 +173,7 @@ bun run package --target aarch64-apple-darwin
 CI runs on pull requests, pushes to `main`, and manual dispatch. CI and Release
 share `.github/workflows/build.yml`, pinned to Ubuntu 24.04 and macOS 15. Bun is
 pinned in `.bun-version`. Each platform restores the package download cache and
-runs a frozen install, offline tests, a native build, 24 standalone fixture
+runs a frozen install, offline tests, a native build, 21 standalone fixture
 snapshots outside the checkout, and archive packaging. Linux also runs TypeScript,
 Biome and installer syntax checks. Build archives and SHA256 files remain in
 Actions artifacts for seven days.
@@ -210,10 +219,18 @@ src/data/literal.ts  Restricted Slopalytics object-literal parser
 src/data/sources.ts  Parsers and row normalization for all seven boards
 src/data/demo.ts     Offline fixture preview data
 src/tui/app.tsx      Async loading, keyboard/mouse input and view state
-src/tui/screen.tsx   Tables, charts, calendar, details, help and chrome
-src/tui/layout.ts    Unicode cell fitting, wrapping and responsive layouts
-src/tui/state.ts     Selection, sorting, scrolling, calendar stats and mouse reports
+src/tui/screen.tsx   Frame composition: tabs, body, side pane and footer
+src/tui/ranking.ts   Ranking tables, bar chart and score chart setup
+src/tui/linechart.ts Braille line chart with labels
+src/tui/feed.ts      Story and release lists
+src/tui/calendar.ts  Reset calendar and event list
+src/tui/details.ts   Detail and help text
 src/tui/help.ts      In-app key and metric reference
+src/tui/layout.ts    Unicode cell fitting, wrapping and responsive layouts
+src/tui/text.ts      Styled lines, click targets and scrollbars
+src/tui/state.ts     Selection, sorting, chart series, calendar stats and mouse reports
+src/tui/theme.ts     Dark and light palettes and provider color adjustment
+src/tui/background.ts Terminal background detection
 scripts/build.ts     Standalone compilation and macOS signing
 scripts/smoke.ts     Version and offline snapshots in an isolated working directory
 scripts/package.ts   Release archives, checksums and complete asset verification

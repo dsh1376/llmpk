@@ -7,69 +7,85 @@ export interface HelpSection {
   notes?: string[];
 }
 
+function horizontal(board: Board): string {
+  if (board.layout === "calendar") return "Previous / next month with events";
+  if (board.groupField) return "Previous / next section";
+  return "Sort by the previous / next metric";
+}
+/** Keys that only some boards have. */
+function boardKeys(board: Board): [string, string][] {
+  const keys: [string, string][] = [];
+  if (board.columns.length > 1 || board.groupField || board.layout === "calendar")
+    keys.push(["← →  h l", horizontal(board)]);
+  if (board.layout !== "calendar") keys.push(["o", "Reverse the order"]);
+  if (board.views.length > 1) keys.push(["m", "Switch table and chart"]);
+  if (board.chart?.kind === "lines") keys.push(["← → in chart", "Change the X axis"]);
+  if (board.variants) keys.push(["v", "Best mode of each model / all modes"]);
+  return keys;
+}
+const NOTES: Record<string, string[]> = {
+  aa: [
+    "Price: USD per million tokens, blend 7:2:1 cache/input/output.",
+    "No-cache blend: 3:1 input/output. Cache: 1 - hit/input.",
+  ],
+  frontier: ["FrontierCode 2.0: main subset. The table shows the best mode of each model."],
+  slop: [
+    "Cost, time and output tokens are per intelligence-index task.",
+    "Details mark an AA estimate with ~.",
+    "The chart opens with the site's default models and the selected one. A filter replaces them.",
+  ],
+  tracker: ["Release and leak evidence, sorted by last sighting."],
+  hot: ["Titles and summaries are in Chinese."],
+  daily: ["Titles and summaries are in Chinese."],
+  resets: [
+    "● Usage reset   ◆ Reset credit   + Several events on a day",
+    "Status: confirmed / likely / announced / unknown.",
+    "The calendar uses the confirmation date, else the announcement date.",
+    "The history cache lasts 10 minutes, including manual reloads.",
+    "When the server limits requests, cached history stays until its retry time.",
+    "Without full history, only recent events show and the 90-day statistics are hidden.",
+  ],
+};
+
 export function helpSections(board: Board): HelpSection[] {
-  const bindings = board.columns.filter((c) => c.hotkey).map((c) => `${c.hotkey} ${c.label}`);
   return [
     {
-      title: `${board.label} · Sort`,
-      notes: [
-        bindings.join("   "),
-        "Repeat a key or press o to reverse. Click a metric header to sort.",
-      ],
+      title: board.label,
+      keys: boardKeys(board),
+      notes: [`${board.description}.`, ...(NOTES[board.id] ?? [])],
     },
     {
       title: "Navigation",
       keys: [
         ["1-7", "Select board"],
         ["[ ]  Tab", "Previous / next board"],
-        ["j k  ↓ ↑", "Select a row or scroll a panel"],
-        ["← →", "Previous / next row in full details"],
-        ["PgUp PgDn", "Move 10 rows"],
-        ["g G  Home End", "First / last row"],
-        ["Esc", "Close help/details/search, otherwise quit"],
+        ["↑ ↓  j k", "Select an item or scroll a panel"],
+        ["PgUp PgDn", "Move 10 items"],
+        ["g G  Home End", "First / last item"],
+        ["Enter", "Full details"],
+        ["← → in details", "Previous / next item"],
+        ["Esc", "Close a panel, then clear the filter"],
         ["q  Ctrl-C", "Quit"],
       ],
     },
     {
-      title: "Search and display",
+      title: "Search and data",
       keys: [
-        ["/", "Edit this board's filter"],
-        ["Enter  Esc", "Finish editing"],
-        ["Ctrl-U", "Clear filter in search or on the board"],
-        ["m", "Switch table and chart (Resets uses a calendar)"],
-        ["z", "Compact columns"],
-        ["Enter", "Full details, at every terminal size"],
-        ["r", "Reload current board"],
-        ["y", "Copy label (reset: post URL)"],
-        ["Y", "Copy source URL"],
-        ["Mouse", "Tabs, headers, rows, wheel and scrollbar drag"],
+        ["/", "Filter this board. Enter keeps the filter, Esc clears it"],
+        ["Ctrl-U", "Clear the filter"],
+        ["r", "Reload this board"],
+        ["y", board.copyUrl ? "Copy the post URL" : "Copy the name"],
+        ["Y", "Copy the source URL"],
+        ["Mouse", "Tabs, headers, items, chart labels, dates, wheel and scrollbar"],
       ],
-      notes: ["Search matches every word across names, providers and details."],
-    },
-    {
-      title: "Metrics",
       notes: [
-        "Missing values stay last. Cost, time and token counts sort lowest first.",
-        "Sorting and refreshing keep the selected row.",
-        "AA price: USD per million tokens, blend 7:2:1 cache/input/output.",
-        "No-cache blend: 3:1 input/output. Cache: 1 - hit/input.",
-        "Slopalytics: cost/time/output tokens per intelligence-index task.",
-        "AA estimate (~) is identified in details.",
-        "FrontierCode 2.0: main subset, best score effort.",
-        "Tracker: release and leak evidence, sorted by last sighting.",
-        "AIHOT: Chinese-only titles, summaries and daily sections.",
-        "Resets: calendar uses confirmedAt, else createdAt, in UTC.",
-        "● Usage reset   ◆ Reset credit   + Multiple events on a day",
-        "Status: confirmed / likely_completed / announced / unknown.",
-        "Resets history cache lasts 10 minutes, including manual reloads.",
-        "On 429, retain cached history and respect the server retry time.",
-        "Without full history, recent events are labeled; 90-day stats are hidden.",
-        "All dates and times are UTC. A dash means unavailable data.",
+        "A filter matches every word across names, providers and details.",
+        "Missing values show as a dash and stay last. All times are UTC.",
       ],
     },
     {
       title: "Sources",
-      keys: BOARDS.map((board, i): [string, string] => [`${i + 1} ${board.short}`, board.source]),
+      keys: BOARDS.map((item, i): [string, string] => [`${i + 1} ${item.short}`, item.source]),
     },
   ];
 }

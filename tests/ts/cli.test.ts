@@ -3,6 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { stripVTControlCharacters } from "node:util";
+import { resolveInk, type Theme, type Tone } from "../../src/tui/theme.ts";
 
 function cli(...args: string[]) {
   const result = Bun.spawnSync([process.execPath, "run", "src/cli.tsx", ...args], {
@@ -126,7 +127,7 @@ test("interactive resize repaints displaced rows without keyboard input", async 
     },
   });
   const child = Bun.spawn(
-    [process.execPath, "run", resolve("src/cli.tsx"), "--demo", "--no-mouse"],
+    [process.execPath, "run", resolve("src/cli.tsx"), "--demo", "--no-mouse", "--theme", "dark"],
     {
       cwd: directory,
       terminal,
@@ -186,6 +187,125 @@ test("interactive resize repaints displaced rows without keyboard input", async 
   }
 });
 
+const QUERY = "\x1b]11;?\x07\x1b[c";
+/** Run the app in a private terminal, collecting its raw output. */
+async function launch(onOutput?: (terminal: Bun.Terminal, output: string) => void) {
+  const directory = await mkdtemp(join(tmpdir(), "llmpk-theme-test-"));
+  const decoder = new TextDecoder();
+  const app = { output: "", lastData: 0 };
+  const terminal = new Bun.Terminal({
+    cols: 100,
+    rows: 24,
+    data(terminal, data) {
+      app.output += decoder.decode(data, { stream: true });
+      app.lastData = performance.now();
+      onOutput?.(terminal, app.output);
+    },
+  });
+  const { NO_COLOR: _, ...env } = process.env;
+  const child = Bun.spawn(
+    [process.execPath, "run", resolve("src/cli.tsx"), "--demo", "--no-mouse"],
+    {
+      cwd: directory,
+      terminal,
+      env: {
+        ...env,
+        CI: "false",
+        CONTINUOUS_INTEGRATION: "false",
+        TERM: "xterm-256color",
+        FORCE_COLOR: "3",
+        XDG_CACHE_HOME: join(directory, "cache"),
+      },
+    },
+  );
+  return {
+    app,
+    child,
+    terminal,
+    /** Wait for the alternate screen, then for output to stop. */
+    async ready() {
+      for (let i = 0; i < 400; i++) {
+        if (app.output.includes("\x1b[?1049h") && performance.now() - app.lastData > 100) return;
+        await Bun.sleep(10);
+      }
+      throw new Error(`app did not start: ${JSON.stringify(app.output)}`);
+    },
+    async close() {
+      child.kill();
+      await child.exited;
+      terminal.close();
+      await rm(directory, { recursive: true, force: true });
+    },
+  };
+}
+
+test("a light terminal background selects the light palette", async () => {
+  let answered = false;
+  const session = await launch((terminal, output) => {
+    if (answered || !output.includes(QUERY)) return;
+    answered = true;
+    terminal.write("\x1b]11;rgb:ffff/ff");
+    setTimeout(() => terminal.write("ff/ffff\x1b\\\x1b[?62;4c"), 20);
+  });
+  try {
+    await session.ready();
+    const tones: Tone[] = ["text", "muted", "rule", "selected", "tab"];
+    const used = (theme: Theme) =>
+      tones.filter((tone) => {
+        const [r, g, b] = Buffer.from(resolveInk(tone, theme).slice(1), "hex");
+        return session.app.output.includes(`8;2;${r};${g};${b}m`);
+      });
+    expect(answered).toBe(true);
+    expect(session.app.output).not.toContain("rgb:");
+    expect(used("light")).not.toEqual([]);
+    expect(used("dark")).toEqual([]);
+    session.terminal.write("q");
+    expect(await session.child.exited).toBe(0);
+  } finally {
+    await session.close();
+  }
+});
+
+test("a background reply after the timeout does not type into the filter or quit", async () => {
+  const session = await launch();
+  try {
+    await session.ready();
+    expect(session.app.output).toContain(QUERY);
+    session.terminal.write("/");
+    await Bun.sleep(100);
+    // A lone ESC that Ink flushes as the Escape key would leave the filter and then quit.
+    for (const chunk of ["\x1b]11;rgb:ffff/ff", "ff/ffff\x1b", "\\\x1b[?62;4c"]) {
+      session.terminal.write(chunk);
+      await Bun.sleep(60);
+    }
+    session.terminal.write("zq");
+    await Bun.sleep(100);
+    expect(session.app.output).not.toContain("rgb:");
+    expect(stripVTControlCharacters(session.app.output)).toContain("zq");
+    expect(session.child.exitCode).toBeNull();
+    session.terminal.write("\x03");
+    expect(await session.child.exited).toBe(0);
+  } finally {
+    await session.close();
+  }
+});
+
+test("Ctrl-C while the background query waits exits cleanly", async () => {
+  let interrupted = false;
+  const session = await launch((terminal, output) => {
+    if (interrupted || !output.includes(QUERY)) return;
+    interrupted = true;
+    terminal.write("\x03");
+  });
+  try {
+    expect(await session.child.exited).toBe(0);
+    expect(interrupted).toBe(true);
+    expect(session.app.output).toContain("\x1b[?1049l");
+  } finally {
+    await session.close();
+  }
+});
+
 test("CLI offers terminal-free help, version and fixture snapshots", () => {
   expect(cli("--version")).toEqual({ code: 0, output: "0.6.3\n", error: "" });
   expect(cli("--help").output).toContain("--no-mouse");
@@ -200,7 +320,7 @@ test("CLI offers terminal-free help, version and fixture snapshots", () => {
     "8",
   );
   expect(snapshot.code).toBe(0);
-  expect(snapshot.output).toContain("FIXTURE PREVIEW");
+  expect(snapshot.output).toContain("demo data");
   expect(snapshot.output).toContain("Usage");
   expect(snapshot.output.trimEnd().split("\n")).toHaveLength(8);
 });
@@ -208,4 +328,12 @@ test("CLI rejects invalid options and noninteractive launch before fetching", ()
   expect(cli("--board", "unknown").error).toContain("--board must be");
   expect(cli("--demo", "--snapshot", "--width", "0").code).toBe(1);
   expect(cli("--demo").error).toContain("interactive terminal required");
+});
+test("CLI documents and validates the theme option", () => {
+  expect(cli("--help").output).toContain("--theme <dark|light>");
+  expect(cli("--theme", "blue")).toEqual({
+    code: 1,
+    output: "",
+    error: "llmpk: --theme must be dark or light; see --help\n",
+  });
 });

@@ -1,5 +1,5 @@
 import { type BoardId, formatValue, type Row } from "../model.ts";
-import { parseModelsLiteral } from "./literal.ts";
+import { parseLiteralAfterModels, parseModelsLiteral } from "./literal.ts";
 import { afterKey, extractStream, objectsWith } from "./rsc.ts";
 
 type ObjectData = Record<string, unknown>;
@@ -49,6 +49,35 @@ const color = (value: unknown) => (/^#[\da-f]{6}$/i.test(str(value)) ? str(value
 const metrics = (data: ObjectData, keys: Record<string, string>) =>
   Object.fromEntries(Object.entries(keys).map(([key, source]) => [key, num(data[source])]));
 
+// Slopalytics supplies the same numbers as `effortOrder`.
+const MODE_ORDER = new Map([
+  ["non-reasoning", 0],
+  ["minimal", 10],
+  ["low", 20],
+  ["medium", 30],
+  ["reasoning", 35],
+  ["high", 40],
+  ["xhigh", 50],
+  ["max", 60],
+  ["persistent", 70],
+]);
+
+function splitMode(name: string): Pick<Row, "model" | "mode" | "modeOrder"> {
+  const [, base = "", group = ""] = /^(.*\S)\s*\(([^()]*)\)$/.exec(name) ?? [];
+  const parts = group.split(", ");
+  const mode = parts.map((part) => part.toLowerCase()).find((part) => MODE_ORDER.has(part));
+  const kept = parts.filter((part) => {
+    const label = part.toLowerCase();
+    return label !== mode && label !== "default fallback";
+  });
+  return {
+    model:
+      kept.length === parts.length ? name : kept.length ? `${base} (${kept.join(", ")})` : base,
+    mode: mode ?? "",
+    modeOrder: mode === undefined ? undefined : MODE_ORDER.get(mode),
+  };
+}
+
 function aa(body: string, navigation?: string): Row[] {
   const stream = extractStream(body);
   const current = /"initialModels"\s*:/.test(stream);
@@ -89,7 +118,8 @@ function aa(body: string, navigation?: string): Row[] {
     const row: Row = {
       id,
       name: text(r.name),
-      provider: str(r.modelCreatorName) || "?",
+      ...splitMode(text(r.name)),
+      provider: str(r.modelCreatorName) || "-",
       color: color(r.modelCreatorColor),
       metrics: {
         ...metrics(r, {
@@ -117,31 +147,66 @@ function aa(body: string, navigation?: string): Row[] {
   });
 }
 
+type Shades = Pick<Row, "color" | "lightColor">;
+
+// Bundle variable names change on each deploy, so the shape of the data finds each part.
+const SLOP_KEY = "(?:[\"'`][^\"'`]+[\"'`]|[\\w$]+)";
+const SLOP_TIERS = new RegExp(`\\{${SLOP_KEY}:\\{tier:`);
+const SLOP_EXTRAS = new RegExp(`\\{${SLOP_KEY}:\\{color:`);
+const SLOP_LABS = /\[\{id:["'`][^"'`]+["'`],name:["'`][^"'`]+["'`],color:/;
+
+function slopShades(body: string, opening: RegExp): Map<string, Shades> {
+  const shades = new Map<string, Shades>();
+  // A changed palette must not hide the rows. The client warns when no default model is found.
+  try {
+    const data = parseLiteralAfterModels(body, opening);
+    const entries = Array.isArray(data)
+      ? data.map((lab) => [str(obj(lab).id), lab] as const)
+      : Object.entries(obj(data));
+    for (const [key, value] of entries) {
+      const pair = /^light-dark\((#[\da-f]{6}),\s*(#[\da-f]{6})\)$/i.exec(str(obj(value).color));
+      if (pair) shades.set(key, { lightColor: pair[1], color: pair[2] });
+    }
+  } catch {
+    return new Map();
+  }
+  return shades;
+}
+
 function slop(body: string): Row[] {
-  return arr(parseModelsLiteral(body)).flatMap((value) => {
+  const models = arr(parseModelsLiteral(body));
+  const tiers = slopShades(body, SLOP_TIERS);
+  const extras = slopShades(body, SLOP_EXTRAS);
+  const labs = slopShades(body, SLOP_LABS);
+  return models.flatMap((value) => {
     const r = obj(value);
     const id = str(r.id);
     if (bool(r.deprecated) || !id) return [];
     const effort = str(r.effortLabel).trim();
+    const family = str(r.family);
     const suffix = effort && effort.toLowerCase() !== "non-reasoning" ? ` [${effort}]` : "";
     return [
       {
         id,
         name: `${text(r.name)}${suffix}`,
-        provider: str(r.labName).trim() || "?",
+        model: text(r.name),
+        mode: effort.toLowerCase(),
+        modeOrder: num(r.effortOrder) ?? undefined,
+        provider: str(r.labName).trim() || "-",
+        ...(tiers.get(family) ?? extras.get(family) ?? labs.get(str(r.lab))),
+        featured: tiers.has(family) || undefined,
         metrics: metrics(r, {
           intelligence: "intelligence",
           price: "cost",
           time: "time",
           tokens: "tokens",
           speed: "speed",
-          context: "context",
         }),
         fields: {
-          Effort: suffix ? effort : "-",
           Intelligence: bool(r.estimated) ? "AA estimate (~)" : "Measured",
           "Full run cost": money(num(r.costTotal)),
           "Full run tokens": count(num(r.tokensTotal)),
+          Context: count(num(r.context)),
           "Input /M": money(num(r.inputPrice)),
           "Output /M": money(num(r.outputPrice)),
           Released: text(r.released),
@@ -165,6 +230,7 @@ const FRONTIER_LABS: Record<string, string> = {
   Inkling: "Thinking Machines",
   Kimi: "Moonshot",
   Mistral: "Mistral",
+  Muse: "Meta",
   SWE: "Cognition",
 };
 // Harness display names from the site's leaderboard bundle.
@@ -181,6 +247,14 @@ const FRONTIER_HARNESSES: Record<string, string> = {
   "mini-swe-agent": "mini-swe-agent",
 };
 
+const FRONTIER_METRICS = {
+  intelligence: "new_score",
+  pass: "correct",
+  price: "cost",
+  flag: "flagged_rate",
+  tokens: "tokens",
+};
+
 function frontier(body: string): Row[] {
   const r = obj(JSON.parse(body));
   const data = obj(r.data);
@@ -190,48 +264,47 @@ function frontier(body: string): Row[] {
     const name = str(value);
     if (FRONTIER_HIDDEN.has(name)) return [];
     const scores = obj(data[name]);
+    let order = 0;
     const entries = arr(efforts[name]).map((v) => {
       const effort = str(v);
-      return { effort, data: obj(obj(scores[effort]).main) };
+      const mode = effort === "none" || effort === "na" ? "" : effort;
+      // The source lists efforts low to high, so an unknown one stays next to the one before it.
+      // An unknown first one still counts as reasoning.
+      order = mode ? (MODE_ORDER.get(mode) ?? Math.max(order, 1)) : 0;
+      const data = obj(obj(scores[effort]).main);
+      return { data, mode: { mode, order, metrics: metrics(data, FRONTIER_METRICS) } };
     });
     // Ties keep the earlier effort, as the site does.
     let best: (typeof entries)[number] | undefined;
     for (const entry of entries) {
-      const score = num(entry.data.new_score);
-      if (score !== null && (!best || score > (num(best.data.new_score) ?? -Infinity)))
+      const score = entry.mode.metrics.intelligence ?? null;
+      if (score !== null && (!best || score > (best.mode.metrics.intelligence ?? -Infinity)))
         best = entry;
     }
     if (!best) return [];
     const hex = /^#[\da-f]{6}(?:[\da-f]{2})?$/i.test(str(colors[name]))
       ? str(colors[name]).slice(0, 7)
       : undefined;
-    const provider = FRONTIER_LABS[name.split(/[\s-]/)[0] ?? ""] ?? "?";
-    const effort = best.effort === "none" || best.effort === "na" ? "" : best.effort;
+    const provider = FRONTIER_LABS[name.split(/[\s-]/)[0] ?? ""] ?? "-";
+    const effort = best.mode.mode;
     const harness = str(obj(r.harness)[name]);
     const minutes = num(best.data.duration_min);
     return [
       {
         id: name,
         name: effort ? `${name} [${effort}]` : name,
+        model: name,
+        mode: effort,
+        modeOrder: best.mode.order,
+        modes: entries
+          .map((entry) => entry.mode)
+          .filter((mode) => mode.metrics.intelligence !== null),
         provider,
         color: hex,
-        metrics: {
-          intelligence: num(best.data.new_score),
-          pass: num(best.data.correct),
-          price: num(best.data.cost),
-          flag: num(best.data.flagged_rate),
-          tokens: num(best.data.tokens),
-        },
+        metrics: best.mode.metrics,
         fields: {
-          Effort: effort || "-",
           Harness: FRONTIER_HARNESSES[harness] ?? text(harness),
           "Time/run": formatValue(minutes === null ? null : minutes * 60, "duration"),
-          ...Object.fromEntries(
-            entries.map((entry) => [
-              `Effort ${entry.effort}`,
-              formatValue(num(entry.data.new_score), "percent"),
-            ]),
-          ),
         },
         url: "https://cognition.com/frontiercode",
       },
@@ -252,10 +325,13 @@ function tracker(body: string): Row[] {
         provider: str(r.maker).trim() || "unknown",
         metrics: {
           published: date(r.lastSeenAt, false),
-          posts: arr(r.postIds).length,
-          events: arr(r.eventIds).length,
         },
-        fields: { Stage: str(r.stage).trim() || "unknown", "Last seen": utc(r.lastSeenAt, false) },
+        fields: {
+          Stage: str(r.stage).trim() || "unknown",
+          "Last seen": utc(r.lastSeenAt, false),
+          Posts: `${arr(r.postIds).length}`,
+          Events: `${arr(r.eventIds).length}`,
+        },
         url:
           path.startsWith("/") && !path.startsWith("//")
             ? `https://live.aitracker.bot${path}`
@@ -286,7 +362,11 @@ function newsRow(value: unknown, index: number, section?: string, reportDate?: s
       },
       fields: {
         ...(section !== undefined
-          ? { Section: section || "-", "Report date": reportDate || "-" }
+          ? {
+              Section: section || "-",
+              "Report date": reportDate || "-",
+              Published: utc(r.publishedAt),
+            }
           : {}),
         "Source names": arr(r.sourceNames).map(str).join(", ") || "-",
         "Original URL": str(links.original) || "-",
@@ -340,7 +420,7 @@ function resets(body: string): Row[] {
             ? "Usage reset"
             : text(r.type),
       provider: status,
-      metrics: { published: date(r.createdAt) },
+      metrics: { published: timestamp },
       fields: {
         Status: status,
         Scope: str(presentation.scopeLabel) || "Unknown",

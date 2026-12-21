@@ -1,10 +1,24 @@
 import { balanced } from "./rsc.ts";
 
-// Parse the bundle's data subset. Never evaluate code from a remote site.
-export function parseModelsLiteral(bundle: string): unknown {
+function modelsTable(bundle: string) {
   const marker = bundle.indexOf("models:[{id:");
   if (marker < 0) throw new Error("no model table found in Slopalytics bundle");
   const source = balanced(bundle, marker + "models:".length);
+  return { source, end: marker + "models:".length + source.length };
+}
+
+export const parseModelsLiteral = (bundle: string): unknown =>
+  parseLiteral(modelsTable(bundle).source);
+
+/** Parse the first value after the models table whose text starts with `opening`. */
+export function parseLiteralAfterModels(bundle: string, opening: RegExp): unknown {
+  const rest = bundle.slice(modelsTable(bundle).end);
+  const start = rest.search(opening);
+  return start < 0 ? null : parseLiteral(balanced(rest, start));
+}
+
+// Parse the bundle's data subset. Never evaluate code from a remote site.
+function parseLiteral(source: string): unknown {
   let i = 0;
   const space = () => {
     while (/\s/.test(source[i] ?? "x")) i++;
