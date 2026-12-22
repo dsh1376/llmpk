@@ -46,7 +46,7 @@ describe("source parity", () => {
     expect(resets[0]?.event?.day).toBe("");
   });
 
-  test("Resets sorts by the date it shows and Frontier keeps an unknown first effort", async () => {
+  test("Resets sorts by the date it shows", () => {
     const [event] = parseSource(
       "resets",
       JSON.stringify({
@@ -57,16 +57,6 @@ describe("source parity", () => {
     );
     expect(event?.event?.day).toBe("2026-12-10");
     expect(event?.metrics.published).toBe(Date.parse("2026-12-10T00:00:00Z"));
-    const main = { new_score: 0.5, cost: 1 };
-    const [row] = parseSource(
-      "frontier",
-      JSON.stringify({
-        models: ["X"],
-        efforts: { X: ["ultralow", "low"] },
-        data: { X: { ultralow: { main }, low: { main } } },
-      }),
-    );
-    expect(row?.modes?.map((mode) => mode.order > 0)).toEqual([true, true]);
   });
 
   test("daily preserves metadata without a section label", () => {
@@ -205,78 +195,6 @@ describe("source parity", () => {
     expect(() => parseSource("slop", body.replace("effortOrder:60", "effortOrder:x()"))).toThrow();
   });
 
-  test("Frontier 2.0 uses main subset, best score effort and site-hidden models", async () => {
-    const rows = parseSource("frontier", await fixture("frontiercode_data.json"));
-    expect(rows.map((row) => row.id)).toEqual([
-      "SWE-2",
-      "GPT-6 Astra",
-      "Muse Wonder 1.0",
-      "Claude Opus 5.5",
-      "SWE-1.7",
-    ]);
-    const swe = rows.find((row) => row.id === "SWE-1.7");
-    expect(swe?.name).toBe("SWE-1.7");
-    expect(swe?.mode).toBe("");
-    const opus = rows.find((row) => row.id === "Claude Opus 5.5");
-    expect(opus?.name).toBe("Claude Opus 5.5 [max]");
-    expect(opus?.metrics.intelligence).toBeCloseTo(0.4545);
-    expect(opus?.metrics.pass).toBeCloseTo(0.497);
-    expect(opus?.metrics.flag).toBeCloseTo(0.0288);
-    expect(opus?.provider).toBe("Anthropic");
-    expect(rows.map((row) => row.fields.Harness)).toEqual([
-      "Devin CLI",
-      "Codex",
-      "Muse Code",
-      "Claude Code",
-      "Devin CLI",
-    ]);
-    expect(opus?.color).toBe("#FF5833");
-    expect(opus?.modes?.find((mode) => mode.mode === "low")?.metrics.intelligence).toBeCloseTo(
-      0.147,
-      3,
-    );
-    expect(rows.map((row) => row.provider)).toEqual([
-      "Cognition",
-      "OpenAI",
-      "Meta",
-      "Anthropic",
-      "Cognition",
-    ]);
-  });
-
-  test("Frontier keeps the metrics of every evaluated effort", async () => {
-    const body = await fixture("frontiercode_data.json");
-    const rows = parseSource("frontier", body);
-    const opus = rows.find((row) => row.id === "Claude Opus 5.5");
-    expect([opus?.model, opus?.mode, opus?.modeOrder]).toEqual(["Claude Opus 5.5", "max", 60]);
-    expect(opus?.modes?.map((mode) => [mode.mode, mode.order])).toEqual([
-      ["low", 20],
-      ["medium", 30],
-      ["high", 40],
-      ["xhigh", 50],
-      ["max", 60],
-    ]);
-    expect(opus?.modes?.at(-1)?.metrics).toEqual(opus?.metrics ?? {});
-    expect(rows.find((row) => row.id === "SWE-2")?.modes?.[0]?.metrics).toEqual({
-      intelligence: 0.1556,
-      pass: 0.176,
-      price: 0.442,
-      flag: 0.0197,
-      tokens: 28705,
-    });
-    const swe = rows.find((row) => row.id === "SWE-1.7");
-    expect([swe?.model, swe?.mode, swe?.modeOrder]).toEqual(["SWE-1.7", "", 0]);
-    expect(swe?.modes?.map((mode) => [mode.mode, mode.order])).toEqual([["", 0]]);
-
-    const data = JSON.parse(body);
-    data.data["SWE-2"].medium.main.new_score = null;
-    const partial = parseSource("frontier", JSON.stringify(data));
-    expect(partial.find((row) => row.id === "SWE-2")?.modes?.map((mode) => mode.mode)).toEqual([
-      "high",
-      "max",
-    ]);
-  });
-
   test("Tracker keeps release/leak evidence", async () => {
     const rows = parseSource("tracker", await fixture("aitracker_model_pages.json"));
     expect(rows).toHaveLength(4);
@@ -304,7 +222,7 @@ describe("source parity", () => {
     expect(rows[0]?.summary).toContain("Landing tomorrow");
   });
 
-  test.each(["aa", "frontier", "slop", "tracker", "hot", "daily", "resets"] as const)(
+  test.each(["aa", "slop", "tracker", "hot", "daily", "resets"] as const)(
     "%s reports unrecognized data",
     (id) => {
       expect(() => parseSource(id, "{}")).toThrow();

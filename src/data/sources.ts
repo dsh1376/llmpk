@@ -217,101 +217,6 @@ function slop(body: string): Row[] {
   });
 }
 
-// The site's leaderboard config hides these models from its table.
-const FRONTIER_HIDDEN = new Set(["Obsidian 3"]);
-// lab_colors shares one color across several labs, so labs come from name prefixes.
-const FRONTIER_LABS: Record<string, string> = {
-  Claude: "Anthropic",
-  DeepSeek: "DeepSeek",
-  GLM: "Zhipu",
-  GPT: "OpenAI",
-  Gemini: "Google",
-  Grok: "xAI",
-  Inkling: "Thinking Machines",
-  Kimi: "Moonshot",
-  Mistral: "Mistral",
-  Muse: "Meta",
-  SWE: "Cognition",
-};
-// Harness display names from the site's leaderboard bundle.
-const FRONTIER_HARNESSES: Record<string, string> = {
-  devin: "Devin CLI",
-  chisel: "Devin CLI",
-  chisel_swe1: "Devin CLI",
-  "claude-code": "Claude Code",
-  codex: "Codex",
-  "grok-build": "Grok Build",
-  muse: "Muse Code",
-  "gemini-cli": "Gemini CLI",
-  vibe: "Mistral Vibe",
-  "mini-swe-agent": "mini-swe-agent",
-};
-
-const FRONTIER_METRICS = {
-  intelligence: "new_score",
-  pass: "correct",
-  price: "cost",
-  flag: "flagged_rate",
-  tokens: "tokens",
-};
-
-function frontier(body: string): Row[] {
-  const r = obj(JSON.parse(body));
-  const data = obj(r.data);
-  const colors = obj(r.colors);
-  const efforts = obj(r.efforts);
-  return arr(r.models).flatMap((value) => {
-    const name = str(value);
-    if (FRONTIER_HIDDEN.has(name)) return [];
-    const scores = obj(data[name]);
-    let order = 0;
-    const entries = arr(efforts[name]).map((v) => {
-      const effort = str(v);
-      const mode = effort === "none" || effort === "na" ? "" : effort;
-      // The source lists efforts low to high, so an unknown one stays next to the one before it.
-      // An unknown first one still counts as reasoning.
-      order = mode ? (MODE_ORDER.get(mode) ?? Math.max(order, 1)) : 0;
-      const data = obj(obj(scores[effort]).main);
-      return { data, mode: { mode, order, metrics: metrics(data, FRONTIER_METRICS) } };
-    });
-    // Ties keep the earlier effort, as the site does.
-    let best: (typeof entries)[number] | undefined;
-    for (const entry of entries) {
-      const score = entry.mode.metrics.intelligence ?? null;
-      if (score !== null && (!best || score > (best.mode.metrics.intelligence ?? -Infinity)))
-        best = entry;
-    }
-    if (!best) return [];
-    const hex = /^#[\da-f]{6}(?:[\da-f]{2})?$/i.test(str(colors[name]))
-      ? str(colors[name]).slice(0, 7)
-      : undefined;
-    const provider = FRONTIER_LABS[name.split(/[\s-]/)[0] ?? ""] ?? "-";
-    const effort = best.mode.mode;
-    const harness = str(obj(r.harness)[name]);
-    const minutes = num(best.data.duration_min);
-    return [
-      {
-        id: name,
-        name: effort ? `${name} [${effort}]` : name,
-        model: name,
-        mode: effort,
-        modeOrder: best.mode.order,
-        modes: entries
-          .map((entry) => entry.mode)
-          .filter((mode) => mode.metrics.intelligence !== null),
-        provider,
-        color: hex,
-        metrics: best.mode.metrics,
-        fields: {
-          Harness: FRONTIER_HARNESSES[harness] ?? text(harness),
-          "Time/run": formatValue(minutes === null ? null : minutes * 60, "duration"),
-        },
-        url: "https://cognition.com/frontiercode",
-      },
-    ];
-  });
-}
-
 function tracker(body: string): Row[] {
   return arr(obj(JSON.parse(body)).pages).flatMap((value, index) => {
     const r = obj(value);
@@ -461,9 +366,6 @@ export function parseSource(id: BoardId, body: string, aaNavigation?: string): R
       break;
     case "slop":
       rows = slop(body);
-      break;
-    case "frontier":
-      rows = frontier(body);
       break;
     case "tracker":
       rows = tracker(body);

@@ -48,6 +48,21 @@ function start(width: number, height: number, props: Partial<Parameters<typeof A
     },
   };
 }
+/** Five Slopalytics models with one mode each. A higher score costs more. */
+function slopStates() {
+  const states = demoStates();
+  states.slop.rows = ["A", "B", "C", "D", "E"].map((name, i) => ({
+    id: name,
+    name: `Model ${name}`,
+    model: `Model ${name}`,
+    mode: "high",
+    modeOrder: 40,
+    provider: "Lab",
+    metrics: { intelligence: 60 - i * 8, price: 5 - i, time: 500 - i * 90, tokens: 9000 - i * 900 },
+    fields: {},
+  }));
+  return states;
+}
 const LEFT = "\x1b[D";
 const RIGHT = "\x1b[C";
 
@@ -59,7 +74,7 @@ test("arrow keys select rows and the sort metric, and each board keeps its state
   await app.keys(RIGHT);
   expect(app.line(1)).toContain("$/M ↑");
   expect(app.lastFrame()).toContain(" 2/4");
-  await app.keys("4");
+  await app.keys("3");
   expect(app.line(1)).toContain("Last seen UTC ↓");
   await app.keys(RIGHT);
   expect(app.line(1)).toContain("Last seen UTC ↓");
@@ -140,24 +155,26 @@ test("the filter cursor and the newest input stay visible on a narrow screen", a
 });
 
 test("m switches chart and table, and arrows change the model and the X axis", async () => {
-  const app = start(100, 30, { initialBoard: 1 });
+  const app = start(100, 30, { initialBoard: 1, initialData: slopStates() });
   await frameUntil(app, "m chart");
   await app.keys("m");
-  expect(app.lastFrame()).toContain("m table");
-  expect(app.lastFrame()).toContain("Cost / rollout");
-  expect(app.lastFrame()).toContain("▌Opus 5.5");
+  expect(app.lastFrame()).toContain("m pareto");
+  expect(app.lastFrame()).toContain("Cost / task");
+  expect(app.lastFrame()).toContain("▌Model A");
   await app.keys("j");
-  expect(app.lastFrame()).toContain("▌GPT-6 Astra");
+  expect(app.lastFrame()).toContain("▌Model B");
   await app.keys(RIGHT);
-  expect(app.lastFrame()).toContain("Output tokens");
+  expect(app.lastFrame()).toContain("Time / task");
   await app.keys(RIGHT);
-  expect(app.lastFrame()).toContain("Cost / rollout");
-  await app.keys("m");
-  expect(app.lastFrame()).toMatch(/▌\s+2 ▪ GPT-6 Astra/);
+  expect(app.lastFrame()).toContain("Tokens / task");
+  await app.keys(RIGHT);
+  expect(app.lastFrame()).toContain("Cost / task");
+  await app.keys("m", "m");
+  expect(app.lastFrame()).toMatch(/▌\s+2 Model B/);
 });
 
 test("Slopalytics cycles through Pareto and carries the chosen mode back to the table", async () => {
-  const app = start(100, 30, { initialBoard: 2 });
+  const app = start(100, 30, { initialBoard: 1 });
   await frameUntil(app, "m chart");
   await app.keys("m", RIGHT);
   expect(app.lastFrame()).toContain("m pareto");
@@ -195,14 +212,14 @@ test("removed keys and letters do nothing", async () => {
 });
 
 test("arrows move between sections and between months with events", async () => {
-  const daily = start(80, 24, { initialBoard: 5 });
+  const daily = start(80, 24, { initialBoard: 4 });
   await frameUntil(daily, "▌  1");
   await daily.keys(RIGHT);
   expect(daily.lastFrame()).toContain("▌  3  Kling");
   await daily.keys(LEFT);
   expect(daily.lastFrame()).toContain("▌  1");
   cleanup();
-  const resets = start(80, 24, { initialBoard: 6 });
+  const resets = start(80, 24, { initialBoard: 5 });
   await frameUntil(resets, "October 2026");
   await resets.keys(LEFT);
   expect(resets.lastFrame()).toContain("September 2026");
@@ -210,7 +227,7 @@ test("arrows move between sections and between months with events", async () => 
 });
 
 test("a wide pane takes the arrow keys after Enter and keeps the list", async () => {
-  const app = start(120, 16, { initialBoard: 5 });
+  const app = start(120, 16, { initialBoard: 4 });
   await frameUntil(app, "▌  1");
   await app.keys("\r");
   expect(app.lastFrame()).toContain("↑↓ scroll");
@@ -222,7 +239,7 @@ test("a wide pane takes the arrow keys after Enter and keeps the list", async ()
 });
 
 test("read adjacent stories in details and return to the same story", async () => {
-  const app = start(60, 12, { initialBoard: 5 });
+  const app = start(60, 12, { initialBoard: 4 });
   await frameUntil(app, "▌  1");
   await app.keys("\r", "G");
   expect(app.lastFrame()).toContain("Original URL");
@@ -248,7 +265,7 @@ test("clicks open tabs, sort by header, and select rows and dates", async () => 
   expect(app.line(1)).toContain("$/M ↓");
   app.click(4, "Qwen");
   await frameUntil(app, " 3/4");
-  app.click(0, "7 Resets");
+  app.click(0, "6 Resets");
   await frameUntil(app, "October 2026");
   const day = app.line(4).includes("8◆") ? 4 : 5;
   app.click(day, "8◆");
@@ -257,25 +274,25 @@ test("clicks open tabs, sort by header, and select rows and dates", async () => 
   await frameUntil(app, "September 2026");
 });
 
-test("clicking the seventh tab opens Resets on a narrow terminal", async () => {
+test("clicking the last tab opens Resets on a narrow terminal", async () => {
   const app = start(36, 8);
   await frameUntil(app, " 1 AA ");
   await app.keys();
-  app.click(0, "7");
-  await frameUntil(app, "7 Resets");
+  app.click(0, "6");
+  await frameUntil(app, "6 Resets");
 });
 
 test("a click on a chart label selects its model", async () => {
-  const app = start(100, 30, { initialBoard: 1 });
+  const app = start(100, 30, { initialBoard: 1, initialData: slopStates() });
   await frameUntil(app, "m chart");
   await app.keys("m");
   const y =
     app
       .lastFrame()
       ?.split("\n")
-      .findIndex((line) => line.includes(" SWE-2")) ?? -1;
-  app.click(y, "SWE-2");
-  await frameUntil(app, "▌SWE-2");
+      .findIndex((line) => line.includes(" Model C")) ?? -1;
+  app.click(y, "Model C");
+  await frameUntil(app, "▌Model C");
 });
 
 test("a fresh full snapshot clears the earlier rate-limit and partial-history warning", async () => {
@@ -296,7 +313,7 @@ test("a fresh full snapshot clears the earlier rate-limit and partial-history wa
     const states = demoStates();
     states.resets.partial = true;
     states.resets.warning = "Recent events only; full history rate limited";
-    const app = render(<App mouse={false} initialBoard={6} initialData={states} />);
+    const app = render(<App mouse={false} initialBoard={5} initialData={states} />);
     await frameUntil(app, " cached");
     expect(app.lastFrame()).not.toContain("rate limited");
     expect(app.lastFrame()).toContain("90 days");
@@ -310,7 +327,7 @@ test("a fresh full snapshot clears the earlier rate-limit and partial-history wa
 });
 
 test("keys and wheel reports that arrive together each count", async () => {
-  const app = start(120, 30, { initialBoard: 1 });
+  const app = start(120, 30, { initialBoard: 1, initialData: slopStates() });
   await frameUntil(app, "m chart");
   await app.keys("m", "\x1b[B\x1b[B\x1b[B");
   expect(app.lastFrame()).toContain(" 4/5");
@@ -318,12 +335,12 @@ test("keys and wheel reports that arrive together each count", async () => {
   expect(app.lastFrame()).toContain(" 2/5");
   await app.keys("jj");
   expect(app.lastFrame()).toContain(" 4/5");
-  await app.keys("m", "kkk");
+  await app.keys("m", "m", "kkk");
   expect(app.lastFrame()).toContain(" 1/5");
 });
 
 test("moving the pointer during a click keeps the clicked item", async () => {
-  const app = start(36, 8, { initialBoard: 5 });
+  const app = start(36, 8, { initialBoard: 4 });
   await frameUntil(app, "▌  1");
   await app.keys("j", "j", "j");
   const y =
@@ -338,7 +355,7 @@ test("moving the pointer during a click keeps the clicked item", async () => {
 });
 
 test("a scrollbar drag keeps the bar when the pointer leaves its column", async () => {
-  const app = start(36, 8, { initialBoard: 5 });
+  const app = start(36, 8, { initialBoard: 4 });
   await frameUntil(app, "▌  1");
   await app.keys("\x1b[<0;36;2M", "\x1b[<32;20;30M");
   expect(app.lastFrame()).toContain("▌  8");
@@ -366,7 +383,7 @@ test("a key on an empty filter result keeps the selection", async () => {
 });
 
 test("the side pane follows its scrollbar and shows a clicked item from the top", async () => {
-  const app = start(120, 16, { initialBoard: 5 });
+  const app = start(120, 16, { initialBoard: 4 });
   await frameUntil(app, "▌  1");
   await app.keys("\x1b[<0;120;14M");
   expect(app.lastFrame()).toContain("↑↓ scroll");
@@ -380,7 +397,7 @@ test("board keys work while details are open", async () => {
   const app = start(80, 24);
   await frameUntil(app, " 1/4");
   await app.keys("\r", "2");
-  expect(app.line(1)).toContain("Harness");
+  expect(app.line(1)).toContain("$/task");
 });
 
 test("a click on the bar chart header reverses the order", async () => {

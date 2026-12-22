@@ -8,7 +8,6 @@ import { BOARDS } from "../../src/model.ts";
 
 const minimums = {
   aa: 100,
-  frontier: 10,
   slop: 100,
   tracker: 20,
   hot: 5,
@@ -49,18 +48,6 @@ for (const board of BOARDS) {
           const featured = result.rows.filter((row) => row.featured);
           expect(featured.length).toBeGreaterThan(0);
           expect(featured.every((row) => row.color && row.lightColor)).toBe(true);
-        } else if (board.id === "frontier") {
-          expect(result.rows.some((row) => row.metrics.intelligence !== null)).toBe(true);
-          expect(
-            result.rows.some(
-              (row) => (row.modes ?? []).filter((mode) => mode.metrics.price != null).length >= 2,
-            ),
-          ).toBe(true);
-          // An unknown effort repeats the order of the one before it.
-          for (const row of result.rows) {
-            const orders = (row.modes ?? []).map((mode) => mode.order);
-            expect(orders).toEqual([...new Set(orders)].sort((a, b) => a - b));
-          }
         }
       } finally {
         await rm(directory, { recursive: true, force: true });

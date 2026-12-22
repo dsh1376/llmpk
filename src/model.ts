@@ -2,7 +2,7 @@ import manifest from "../package.json" with { type: "json" };
 
 export const VERSION = manifest.version;
 
-export type BoardId = "aa" | "frontier" | "slop" | "tracker" | "hot" | "daily" | "resets";
+export type BoardId = "aa" | "slop" | "tracker" | "hot" | "daily" | "resets";
 export type MetricFormat = "number" | "money" | "percent" | "tokens" | "duration" | "date";
 export type View = "table" | "chart" | "pareto" | "calendar";
 /** Screen family. It selects the list renderer and what Left and Right change. */
@@ -40,8 +40,8 @@ export interface Board {
   nameLabel: string;
   /** Several rows can share a model, so `v` can keep only its best mode. */
   variants?: boolean;
-  /** Row field shown as a column when the table has `minWidth` cells. */
-  textField?: { key: string; width: number; minWidth?: number };
+  /** Row field shown as a column in a feed. */
+  textField?: { key: string; width: number };
   /** Rows carry a text to read: preview it below the list, or in a wide side pane. */
   reading?: boolean;
   /** Row field that starts a new heading in a feed. Left and Right move between headings. */
@@ -53,13 +53,6 @@ export interface Board {
   copyUrl?: boolean;
   columns: Column[];
 }
-/** One reasoning mode of a model. */
-export interface Mode {
-  mode: string;
-  /** Low to high effort. 0 is non-reasoning. */
-  order: number;
-  metrics: Record<string, number | null>;
-}
 export interface Row {
   id: string;
   /** Full source name, with its mode. Search and copy use it. */
@@ -70,8 +63,6 @@ export interface Row {
   mode?: string;
   /** Low to high effort. 0 is non-reasoning. */
   modeOrder?: number;
-  /** Modes of a row that stands for a whole model. */
-  modes?: Mode[];
   provider: string;
   /** Source color. Without `lightColor` it is adapted to the terminal background. */
   color?: string;
@@ -115,29 +106,6 @@ export const BOARDS: Board[] = [
       col("speed", "t/s", "number", false, 7, { detail: "Speed t/s" }),
       col("cache", "Cache", "percent", false, 7, { detail: "Cache discount" }),
       col("context", "Context", "tokens", false, 9),
-    ],
-  },
-  {
-    id: "frontier",
-    label: "FrontierCode",
-    short: "Frontier",
-    source: "cognition.com",
-    url: "https://cognition.com/data/frontier-code-2.0/data.json",
-    description: "FrontierCode 2.0 at the best reasoning mode",
-    layout: "ranking",
-    views: TABLE_CHART,
-    chart: { kind: "lines", axes: ["price", "tokens"] },
-    item: "model",
-    nameLabel: "Model",
-    textField: { key: "Harness", width: 12, minWidth: 60 },
-    // The site's table has no provider column.
-    hideProvider: true,
-    columns: [
-      col("intelligence", "Score", "percent"),
-      col("pass", "Pass rate", "percent", false, 7, { short: "Pass" }),
-      col("flag", "Flag rate", "percent", true, 7, { short: "Flag" }),
-      col("price", "Cost / rollout", "money", true, 7, { short: "Cost" }),
-      col("tokens", "Output tokens", "tokens", true, 8, { short: "Tokens" }),
     ],
   },
   {
@@ -235,20 +203,13 @@ export function nextView(board: Board, view: View): View {
   return board.views[(board.views.indexOf(view) + 1) % board.views.length] ?? "table";
 }
 
-export function formatValue(
-  value: number | null | undefined,
-  format: MetricFormat,
-  digits?: number,
-): string {
+export function formatValue(value: number | null | undefined, format: MetricFormat): string {
   if (value == null || !Number.isFinite(value)) return "-";
   switch (format) {
-    case "money": {
-      const precision = digits ?? 2;
-      const unit = 1 / 10 ** precision;
-      return value > 0 && value < unit ? `<$${unit}` : `$${value.toFixed(precision)}`;
-    }
+    case "money":
+      return value > 0 && value < 0.01 ? "<$0.01" : `$${value.toFixed(2)}`;
     case "percent":
-      return `${(value * 100).toFixed(digits ?? 1)}%`;
+      return `${(value * 100).toFixed(1)}%`;
     // The limits are the values that round up to the next unit.
     case "tokens":
       return value >= 999_950

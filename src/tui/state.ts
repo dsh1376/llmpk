@@ -155,7 +155,7 @@ export function seriesFor(board: Board, state: BoardState, capacity: number): Se
     seen.add(key);
     if (featured && !best.featured && key !== selectedKey) return [];
     const rows = sameModel(state, best);
-    const modes = best.modes ?? rows.map(modeOf);
+    const modes = rows.map(modeOf);
     const reasoning = modes.filter((mode) => mode.order > 0);
     const points = (reasoning.length ? reasoning : modes)
       .toSorted((a, b) => a.order - b.order)

@@ -57,25 +57,9 @@ function metricLines(board: Board, state: BoardState, row: Row, width: number): 
   });
 }
 
-interface ModeRow {
-  mode: string;
-  metrics: Row["metrics"];
-  current: boolean;
-}
 /** Every reasoning mode of the row's model, from the highest effort down. */
-function modeRows(state: BoardState, row: Row): ModeRow[] {
-  if (row.modes)
-    return row.modes
-      .toSorted((a, b) => b.order - a.order)
-      .map((item) => ({ ...item, current: item.mode === row.mode }));
-  return sameModel(state, row).map((other) => ({
-    mode: other.mode ?? "",
-    metrics: other.metrics,
-    current: other.id === row.id,
-  }));
-}
 function modeLines(board: Board, state: BoardState, row: Row, width: number): Line[] {
-  const rows = modeRows(state, row);
+  const rows = sameModel(state, row);
   if (rows.length < 2) return [];
   const nameWidth = Math.max(5, ...rows.map((item) => widthOf(modeLabel(item.mode) || "-"))) + 1;
   const columns: Column[] = [];
@@ -96,15 +80,14 @@ function modeLines(board: Board, state: BoardState, row: Row, width: number): Li
   return [
     header,
     ...rows.map((item): Line => {
-      const style: Style = { color: item.current ? "strong" : "text", bold: item.current };
+      const current = item.id === row.id;
+      const style: Style = { color: current ? "strong" : "text", bold: current };
       return [
         cell(modeLabel(item.mode) || "-", nameWidth, style),
         ...columns.map((column) => {
           const value = item.metrics[column.key];
-          // Keep the source precision for differences and ratios between rollout modes.
-          const digits = row.modes ? (column.format === "money" ? 3 : 2) : undefined;
           return cell(
-            formatValue(value, column.format, digits),
+            formatValue(value, column.format),
             column.width + 1,
             value == null ? { color: "muted" } : style,
             true,

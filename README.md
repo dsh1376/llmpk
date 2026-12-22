@@ -7,13 +7,13 @@ Browse LLM leaderboards and AI news in your terminal. Written in TypeScript with
 
 > **Note:** This is a personal vibe coding project using [Claude Code](https://docs.anthropic.com/en/docs/claude-code). Built for my own use to quickly compare LLM models without opening a browser. Expect rough edges.
 
-No API keys or headless browser. All seven sources load concurrently over HTTP.
+No API keys or headless browser. All six sources load concurrently over HTTP.
 
 ## Features
 
-- Seven boards in three groups: rankings (AA, FrontierCode, Slopalytics), feeds (AI Tracker, Hot, Daily) and a reset calendar. Each board keeps its own filter, sort order, selection and view.
+- Six boards in three groups: rankings (AA, Slopalytics), feeds (AI Tracker, Hot, Daily) and a reset calendar. Each board keeps its own filter, sort order, selection and view.
 - Rankings put the reasoning mode in its own column. The active metric stays visible as columns narrow.
-- FrontierCode and Slopalytics draw score against cost, tokens or time, with one line per model through its reasoning modes. AA draws horizontal bars, because its price is the same for all modes of a model.
+- Slopalytics draws intelligence against cost, tokens or time, with one line per model through its reasoning modes. AA draws horizontal bars, because its price is the same for all modes of a model.
 - Hot and Daily preview the selected story below the list, or in a wide side pane. Daily groups its stories by section. Codex Resets shows the calendar and the event list on one screen.
 - Details beside the list from 116 columns and 16 rows. On rankings they show the position in every metric, token prices and the other modes of the model. `Enter` opens scrollable full details at any supported size.
 - Search matches every word across row names, providers and details. Sorting keeps missing values last and preserves the selected row.
@@ -58,7 +58,7 @@ The release workflow builds macOS Apple Silicon (`aarch64-apple-darwin`) and Lin
 ## Usage
 
 ```sh
-bun run start --board frontier
+bun run start --board slop
 bun run start --no-mouse
 
 # Offline preview using the committed, trimmed source captures
@@ -85,7 +85,7 @@ At startup llmpk asks the terminal for its background color and picks the matchi
 | `q`, `Ctrl-C` | Quit |
 | `Esc` | Close details/help, then clear the filter. It never quits |
 | `[` / `]`, `Shift-Tab` / `Tab` | Previous / next board |
-| `1` through `7` | Select a board in the order below |
+| `1` through `6` | Select a board in the order below |
 | `j` / `k`, `↓` / `↑` | Select an item; scroll when details/help is open |
 | `h` / `l`, `←` / `→` | Move along the horizontal axis of the view (see below) |
 | `PgUp` / `PgDn` | Move 10 items or scroll 10 lines |
@@ -102,13 +102,13 @@ At startup llmpk asks the terminal for its background color and picks the matchi
 | View | Effect |
 |------|--------|
 | Rankings, Hot | Sort by the previous / next metric |
-| FrontierCode and Slopalytics charts | Change the X axis |
+| Slopalytics chart | Change the X axis |
 | Slopalytics Pareto frontier | Select the previous / next option by cost per task |
 | Daily | Previous / next section |
 | Codex Resets | Previous / next month with events |
 | Full details | Previous / next item |
 
-Cost, time, tokens and flag rate start ascending; quality, speed, context and cache discount start descending. `o` reverses the order. A click on a metric header sorts by it, and a second click reverses.
+Cost, time and tokens start ascending; quality, speed, context and cache discount start descending. `o` reverses the order. A click on a metric header sorts by it, and a second click reverses.
 
 ### View and filter
 
@@ -116,7 +116,7 @@ These keys work while no details or help panel is open.
 
 | Key | Action |
 |-----|--------|
-| `m` | Cycle through table and chart on boards 1–3. Slopalytics adds the Pareto frontier after the chart |
+| `m` | Cycle through table and chart on boards 1 and 2. Slopalytics adds the Pareto frontier after the chart |
 | `v` | On AA and in the Slopalytics table, show only the best mode of each model for the current metric, or all modes |
 | `/` | Edit the active board's filter |
 | `Backspace` | Delete the last filter character, including combined characters |
@@ -124,27 +124,26 @@ These keys work while no details or help panel is open.
 | `Esc` | Clear the filter |
 | `Ctrl-U` | Clear the filter, while editing or on the board |
 
-The Slopalytics chart opens with the models that the site shows by default, plus the selected one. The FrontierCode chart shows the best 12 models, plus the selected one. A filter replaces these with its matches. Below 56 columns or in very short terminals, only the selected model is drawn.
+The Slopalytics chart opens with the models that the site shows by default, plus the selected one. A filter replaces these with its matches. Below 56 columns or in very short terminals, only the selected model is drawn.
 
 When lines share a provider color, match the point shape to the symbol beside the model name. The selected model uses bold dots (`●`). If points share a cell, select the model by its label or use the arrow keys. The mode table in details shows the values for each point.
 
-Press `3`, then `m` twice from the table to see the **Pareto frontier**. Read down to the last cost within your budget for the highest intelligence score you can afford. Each higher cost sets a new high score. Exact ties share a point and keep separate rows. Click a point or a row to select a model and reasoning mode.
+Press `2`, then `m` twice from the table to see the **Pareto frontier**. Read down to the last cost within your budget for the highest intelligence score you can afford. Each higher cost sets a new high score. Exact ties share a point and keep separate rows. Click a point or a row to select a model and reasoning mode.
 
 The frontier compares all modes that match `/`, including free options. It skips rows without a cost or score. Table sorting, `v` and the chart's X axis do not change the comparison. Small terminals show the list alone.
 
-On narrow terminals, inactive tabs shorten to their numbers so all seven stay visible. A tab shows a spinner while its source loads and `!` after a failure.
+On narrow terminals, inactive tabs shorten to their numbers so all six stay visible. A tab shows a spinner while its source loads and `!` after a failure.
 
 ## Data sources
 
 | # | Board | Source | Data |
 |---|-------|--------|------|
 | 1 | AA | [Artificial Analysis models](https://artificialanalysis.ai/leaderboards/models) | Intelligence, speed, input/output/cache prices, context, release date and weights |
-| 2 | FrontierCode | [cognition.com/frontiercode](https://cognition.com/frontiercode) | FrontierCode 2.0 leaderboard columns (harness, score, pass rate, flag rate, cost per rollout, output tokens) at the best reasoning mode, plus every evaluated mode |
-| 3 | Slopalytics | [slopalytics.com](https://slopalytics.com/) | Intelligence and cost/time/output tokens per task, reasoning effort, full-run totals, token prices and context |
-| 4 | AI Tracker | [live.aitracker.bot](https://live.aitracker.bot/) ([API](https://live.aitracker.bot/developers)) | Releases and leaks, maker, last sighting, evidence counts and page URL |
-| 5 | AIHOT Hot | [aihot.news/hot](https://aihot.news/hot) ([API](https://aihot.news/api/v1/hot-topics)) | Top 10 events by rank, Chinese titles, source/signal/participant counts and links |
-| 6 | AIHOT Daily | [aihot.news/daily](https://aihot.news/daily) ([API](https://aihot.news/api/v1/dailies/latest)) | Sections in report order, then flashes; Chinese titles, summaries, sources and links |
-| 7 | Codex Resets | [aihot.news/codex-reset](https://aihot.news/codex-reset) ([API](https://aihot.news/api/v1/codex-resets)) | Usage resets and credits, presentation status, scope, UTC times and English X posts |
+| 2 | Slopalytics | [slopalytics.com](https://slopalytics.com/) | Intelligence and cost/time/output tokens per task, reasoning effort, full-run totals, token prices and context |
+| 3 | AI Tracker | [live.aitracker.bot](https://live.aitracker.bot/) ([API](https://live.aitracker.bot/developers)) | Releases and leaks, maker, last sighting, evidence counts and page URL |
+| 4 | AIHOT Hot | [aihot.news/hot](https://aihot.news/hot) ([API](https://aihot.news/api/v1/hot-topics)) | Top 10 events by rank, Chinese titles, source/signal/participant counts and links |
+| 5 | AIHOT Daily | [aihot.news/daily](https://aihot.news/daily) ([API](https://aihot.news/api/v1/dailies/latest)) | Sections in report order, then flashes; Chinese titles, summaries, sources and links |
+| 6 | Codex Resets | [aihot.news/codex-reset](https://aihot.news/codex-reset) ([API](https://aihot.news/api/v1/codex-resets)) | Usage resets and credits, presentation status, scope, UTC times and English X posts |
 
 AA's cached price is `(7 × cache hit + 2 × input + output) / 10`, in USD per million tokens. The uncached blend is `(3 × input + output) / 4`; cache discount is `1 - cache hit / input`. Missing component prices leave the result unavailable. Positive prices below one cent display as `<$0.01`.
 
@@ -180,7 +179,7 @@ bun run package --target aarch64-apple-darwin
 CI runs on pull requests, pushes to `main`, and manual dispatch. CI and Release
 share `.github/workflows/build.yml`, pinned to Ubuntu 24.04 and macOS 15. Bun is
 pinned in `.bun-version`. Each platform restores the package download cache and
-runs a frozen install, offline tests, a native build, 21 standalone fixture
+runs a frozen install, offline tests, a native build, 18 standalone fixture
 snapshots outside the checkout, and archive packaging. Linux also runs TypeScript,
 Biome and installer syntax checks. Build archives and SHA256 files remain in
 Actions artifacts for seven days.
@@ -223,7 +222,7 @@ src/model.ts         Board registry, columns, row types, formatting and filterin
 src/data/client.ts   HTTP retries, cancellation and reset disk cache
 src/data/rsc.ts      RSC stream extraction, balanced scanners and reference resolution
 src/data/literal.ts  Restricted Slopalytics object-literal parser
-src/data/sources.ts  Parsers and row normalization for all seven boards
+src/data/sources.ts  Parsers and row normalization for all six boards
 src/data/demo.ts     Offline fixture preview data
 src/tui/app.tsx      Async loading, keyboard/mouse input and view state
 src/tui/screen.tsx   Frame composition: tabs, body, side pane and footer

@@ -239,7 +239,7 @@ export function App({
       return;
     }
     const across = key.leftArrow || input === "h" ? -1 : key.rightArrow || input === "l" ? 1 : 0;
-    if (/^[1-7]$/.test(input)) return switchBoard(Number(input) - 1);
+    if (/^[1-6]$/.test(input)) return switchBoard(Number(input) - 1);
     if (input === "]" || (key.tab && !key.shift)) return switchBoard(active + 1);
     if (input === "[" || (key.tab && key.shift)) return switchBoard(active - 1);
     if (input === "r") {

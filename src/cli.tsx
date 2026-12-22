@@ -12,7 +12,7 @@ import { initialStates } from "./tui/state.ts";
 const HELP = `llmpk ${VERSION} · LLM leaderboards in your terminal
 
 Usage: llmpk [options]
-  --board <1-7|id>      Initial board (aa, frontier, slop, tracker, hot, daily, resets)
+  --board <1-6|id>      Initial board (aa, slop, tracker, hot, daily, resets)
   --demo                Preview the committed, trimmed fixtures without network or cache writes
   --snapshot            Print one frame and exit (fetches only the selected board)
   --width <cells>       Snapshot width (default 120)
@@ -22,7 +22,7 @@ Usage: llmpk [options]
   --version             Print version
   --help                Print this help
 
-In app: 1-7 boards · ↑↓ rows · ←→ metric · / filter · m chart · Enter details · ? help · q quit
+In app: 1-6 boards · ↑↓ rows · ←→ metric · / filter · m chart · Enter details · ? help · q quit
 `;
 
 async function main() {
@@ -54,7 +54,7 @@ async function main() {
         (board, index) => board.id === values.board || `${index + 1}` === values.board,
       )
     : 0;
-  if (active < 0) throw new Error("--board must be 1-7 or a board id; see --help");
+  if (active < 0) throw new Error("--board must be 1-6 or a board id; see --help");
   const chosen = values.theme;
   if (chosen !== undefined && chosen !== "dark" && chosen !== "light")
     throw new Error("--theme must be dark or light; see --help");

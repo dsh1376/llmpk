@@ -110,12 +110,10 @@ export function rankingTable(
   const rows = rowsFor(state);
   const layout = rankingLayout(board, rows, width - 1, state.sort);
   const narrow = width - 1 < NARROW;
-  const { text } = layout;
   const header: Line = [
     { text: " ".repeat(layout.lead) },
     cell(board.nameLabel, layout.name, { color: "muted" }),
     ...(layout.mode ? [cell("Mode", layout.mode, { color: "muted" })] : []),
-    ...(text ? [cell(text.key, text.width + 1, { color: "muted" })] : []),
     ...(layout.provider ? [cell("Provider", layout.provider, { color: "muted" })] : []),
     ...layout.columns.flatMap((column) => [{ text: " " }, columnHeader(column, state)]),
   ];
@@ -131,9 +129,6 @@ export function rankingTable(
     ),
     { text: " " },
     ...(layout.mode ? [cell(modeLabel(row.mode, narrow), layout.mode, { color: "text" })] : []),
-    ...(text
-      ? [cell(row.fields[text.key] || "-", text.width, { color: "muted" }), { text: " " }]
-      : []),
     ...(layout.provider
       ? [cell(row.provider, layout.provider - 1, { color: "muted" }), { text: " " }]
       : []),

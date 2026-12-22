@@ -75,7 +75,7 @@ test("every click target lies inside the frame and its tab names its board", () 
         expect(hit.y).toBeLessThan(24);
       }
       const tabs = hits.filter((hit) => hit.action.type === "tab");
-      expect(tabs.map((hit) => hitText(output, hit).trim()[0])).toEqual([..."1234567"]);
+      expect(tabs.map((hit) => hitText(output, hit).trim()[0])).toEqual([..."123456"]);
       const tab = tabs[active];
       expect(tab && hitText(output, tab)).toContain(board.short);
     }
@@ -83,23 +83,23 @@ test("every click target lies inside the frame and its tab names its board", () 
 
 test("an 80-column tab bar names every board and separates the three kinds", () => {
   const line = frame("aa", 80, 24).split("\n")[0];
-  expect(line).toContain("3 Slop │ 4 Tracker");
-  expect(line).toContain("6 Daily │ 7 Resets");
-  expect(frame("aa", 120, 24).split("\n")[0]).toContain("2 FrontierCode  3 Slopalytics");
+  expect(line).toContain("2 Slop │ 3 Tracker");
+  expect(line).toContain("5 Daily │ 6 Resets");
+  expect(frame("aa", 120, 24).split("\n")[0]).toContain("1 AA  2 Slopalytics");
 });
 
 test("tabs report loading and failed sources without color", () => {
   const states = demoStates();
   states.hot.loading = true;
   const loading = frame("aa", 100, 24, { states }).split("\n")[0];
-  expect(loading).toContain("⠋5 Hot");
-  expect(loading).toContain("Loading 6/7");
+  expect(loading).toContain("⠋4 Hot");
+  expect(loading).toContain("Loading 5/6");
   states.hot.loading = false;
   states.hot.error = "HTTP 503";
   const failed = frame("aa", 100, 24, { states }).split("\n")[0];
-  expect(failed).toContain("!5 Hot");
+  expect(failed).toContain("!4 Hot");
   expect(failed).toContain("1 failed");
-  expect(frame("aa", 36, 8, { states }).split("\n")[0]).toContain("!5");
+  expect(frame("aa", 36, 8, { states }).split("\n")[0]).toContain("!4");
   expect(frame("aa", 100, 24).split("\n")[0]).not.toMatch(/Loading|failed/);
 });
 
@@ -128,7 +128,7 @@ test("the mode has its own column and the default fallback stays in the details"
 });
 
 test("header click targets match the metric columns", () => {
-  for (const id of ["aa", "frontier", "slop", "tracker", "hot"] as const)
+  for (const id of ["aa", "slop", "tracker", "hot"] as const)
     for (const width of SIZES) {
       const output = frame(id, width, 24);
       const { hits } = screenView(props(id, width, 24));
@@ -156,34 +156,6 @@ test("the active metric stays visible at every width", () => {
           ascending ? "↑" : "↓",
         );
       }
-});
-
-test("FrontierCode shows the harness and keeps the site's metric order", () => {
-  expect(frame("frontier", 120, 12)).toMatch(
-    /Model\s+Mode\s+Harness\s+Score ↓\s+Pass\s+Flag\s+Cost\s+Tokens/,
-  );
-  expect(frame("frontier", 120, 12)).toMatch(
-    /Claude Opus 5\.5\s+max\s+Claude Code\s+45\.5%\s+49\.7%\s+2\.9%\s+\$12\.82/,
-  );
-});
-
-test("FrontierCode fits score and rollout cost together at 80 columns", () => {
-  const rows = demoStates().frontier.rows;
-  rows.push(model("Fable", { mode: "xhigh", metrics: { intelligence: 0.5 } }));
-  const output = frame("frontier", 80, 24, { state: { rows } });
-  expect(output.split("\n")[1]).toMatch(/Score ↓.*Cost/);
-  expect(output).toMatch(/Claude Opus 5\.5.*45\.5%.*\$12\.82/);
-});
-
-test("FrontierCode mode comparisons preserve score and cost precision", () => {
-  for (const [width, height] of [
-    [80, 24],
-    [140, 36],
-  ] as const) {
-    const output = frame("frontier", width, height, { panel: "details" });
-    expect(output).toMatch(/max +45\.45%.*\$12\.821/);
-    expect(output).toMatch(/low +14\.72%.*\$0\.746/);
-  }
 });
 
 test("search keeps each row's rank from the unfiltered sort", () => {

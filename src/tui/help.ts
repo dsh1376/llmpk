@@ -42,7 +42,6 @@ const NOTES: Record<string, string[]> = {
     "Price: USD per million tokens, blend 7:2:1 cache/input/output.",
     "No-cache blend: 3:1 input/output. Cache: 1 - hit/input.",
   ],
-  frontier: ["FrontierCode 2.0: main subset. The table shows the best mode of each model."],
   slop: [
     "Cost, time and output tokens are per intelligence-index task.",
     "Details mark an AA estimate with ~.",
@@ -72,7 +71,7 @@ export function helpSections(board: Board): HelpSection[] {
     {
       title: "Navigation",
       keys: [
-        ["1-7", "Select board"],
+        ["1-6", "Select board"],
         ["[ ]  Tab", "Previous / next board"],
         ["↑ ↓  j k", "Select an item or scroll a panel"],
         ["PgUp PgDn", "Move 10 items"],
