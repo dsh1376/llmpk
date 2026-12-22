@@ -15,10 +15,10 @@ const minimums = {
   resets: 1,
 };
 for (const board of BOARDS) {
-  test.skipIf(!process.env.LLMPK_LIVE).concurrent(
+  test.skipIf(!process.env.LMBOARD_LIVE).concurrent(
     `live_fetch ${board.id}`,
     async () => {
-      const directory = await mkdtemp(join(tmpdir(), "llmpk-live-"));
+      const directory = await mkdtemp(join(tmpdir(), "lmboard-live-"));
       try {
         // Full-history reads consume the user's ten-minute quota even with a test cache.
         const result =

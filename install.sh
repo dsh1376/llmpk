@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-repo="${LLMPK_REPO:-dsh1376/llmpk}"
-bin="${LLMPK_BIN:-llmpk}"
-version="${LLMPK_VERSION:-latest}"
+repo="${LMBOARD_REPO:-dsh1376/lmboard}"
+bin="${LMBOARD_BIN:-lmboard}"
+version="${LMBOARD_VERSION:-latest}"
 
 log() {
-  printf 'llmpk installer: %s\n' "$*"
+  printf 'lmboard installer: %s\n' "$*"
 }
 
 fail() {
-  printf 'llmpk installer: error: %s\n' "$*" >&2
+  printf 'lmboard installer: error: %s\n' "$*" >&2
   exit 1
 }
 
@@ -72,12 +72,12 @@ release_base_url() {
 }
 
 install_dir() {
-  if [ -n "${LLMPK_INSTALL_DIR:-}" ]; then
-    printf '%s' "$LLMPK_INSTALL_DIR"
+  if [ -n "${LMBOARD_INSTALL_DIR:-}" ]; then
+    printf '%s' "$LMBOARD_INSTALL_DIR"
   elif [ -d /usr/local/bin ] && [ -w /usr/local/bin ]; then
     printf '/usr/local/bin'
   else
-    [ -n "${HOME:-}" ] || fail "HOME is not set; set LLMPK_INSTALL_DIR"
+    [ -n "${HOME:-}" ] || fail "HOME is not set; set LMBOARD_INSTALL_DIR"
     printf '%s/.local/bin' "$HOME"
   fi
 }
@@ -103,7 +103,7 @@ need mktemp
 target="$(target_triple)"
 asset="${bin}-${target}.tar.gz"
 base_url="$(release_base_url)"
-tmp_dir="$(mktemp -d 2>/dev/null || mktemp -d -t llmpk)"
+tmp_dir="$(mktemp -d 2>/dev/null || mktemp -d -t lmboard)"
 trap 'rm -rf "$tmp_dir"' EXIT
 
 log "downloading ${asset}"

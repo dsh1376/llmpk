@@ -9,9 +9,9 @@ import { detectTheme } from "./tui/background.ts";
 import { Screen } from "./tui/screen.tsx";
 import { initialStates } from "./tui/state.ts";
 
-const HELP = `llmpk ${VERSION} · LLM leaderboards in your terminal
+const HELP = `lmboard ${VERSION} · LLM leaderboards in your terminal
 
-Usage: llmpk [options]
+Usage: lmboard [options]
   --board <1-6|id>      Initial board (aa, slop, tracker, hot, daily, resets)
   --demo                Preview the committed, trimmed fixtures without network or cache writes
   --snapshot            Print one frame and exit (fetches only the selected board)
@@ -114,6 +114,6 @@ async function main() {
 try {
   await main();
 } catch (error) {
-  process.stderr.write(`llmpk: ${error instanceof Error ? error.message : String(error)}\n`);
+  process.stderr.write(`lmboard: ${error instanceof Error ? error.message : String(error)}\n`);
   process.exitCode = 1;
 }

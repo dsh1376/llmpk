@@ -296,7 +296,7 @@ test("a click on a chart label selects its model", async () => {
 });
 
 test("a fresh full snapshot clears the earlier rate-limit and partial-history warning", async () => {
-  const directory = await mkdtemp(join(tmpdir(), "llmpk-warning-test-"));
+  const directory = await mkdtemp(join(tmpdir(), "lmboard-warning-test-"));
   const originalCache = process.env.XDG_CACHE_HOME;
   const blockedFetch = Object.assign(
     async () => new Response("blocked test request", { status: 403 }),
@@ -305,9 +305,9 @@ test("a fresh full snapshot clears the earlier rate-limit and partial-history wa
   const request = spyOn(globalThis, "fetch").mockImplementation(blockedFetch);
   try {
     process.env.XDG_CACHE_HOME = directory;
-    await mkdir(join(directory, "llmpk"));
+    await mkdir(join(directory, "lmboard"));
     await Bun.write(
-      join(directory, "llmpk", "codex-resets.json"),
+      join(directory, "lmboard", "codex-resets.json"),
       await Bun.file(new URL("../fixtures/aihot_codex_resets.json", import.meta.url)).text(),
     );
     const states = demoStates();

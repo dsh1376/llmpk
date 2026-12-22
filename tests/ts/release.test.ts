@@ -18,7 +18,7 @@ test("release tags must match the manifest version", () => {
 });
 
 test("release preparation reads the tagged manifest and rejects a moved tag before publish", async () => {
-  const directory = await mkdtemp(join(tmpdir(), "llmpk-release-test-"));
+  const directory = await mkdtemp(join(tmpdir(), "lmboard-release-test-"));
   try {
     // Git is the external boundary. The fixture never creates or changes a repository.
     const git = join(directory, "git");
@@ -29,11 +29,11 @@ set -eu
 case "$1" in
   rev-parse)
     [ "$3" = 'refs/tags/v1.2.3^{commit}' ]
-    printf '%s\\n' "$LLMPK_TEST_SHA"
+    printf '%s\\n' "$LMBOARD_TEST_SHA"
     ;;
   show)
-    [ "$2" = "$LLMPK_TEST_SHA:package.json" ]
-    printf '{"version":"%s"}\\n' "$LLMPK_TEST_VERSION"
+    [ "$2" = "$LMBOARD_TEST_SHA:package.json" ]
+    printf '{"version":"%s"}\\n' "$LMBOARD_TEST_VERSION"
     ;;
   *) exit 2 ;;
 esac
@@ -46,16 +46,16 @@ esac
       `#!/bin/sh
 set -eu
 [ "$1" = api ]
-if [ "$LLMPK_TEST_REMOTE_SHA" = error ]; then
+if [ "$LMBOARD_TEST_REMOTE_SHA" = error ]; then
   printf '%s\\n' 'fixture API unavailable' >&2
   exit 1
 fi
 case "$2" in
   repos/owner/repo/git/ref/tags/v1.2.3)
-    printf '{"object":{"type":"%s","sha":"%s"}}\\n' "$LLMPK_TEST_REF_TYPE" "$LLMPK_TEST_REF_SHA"
+    printf '{"object":{"type":"%s","sha":"%s"}}\\n' "$LMBOARD_TEST_REF_TYPE" "$LMBOARD_TEST_REF_SHA"
     ;;
   repos/owner/repo/git/tags/*)
-    printf '{"object":{"type":"commit","sha":"%s"}}\\n' "$LLMPK_TEST_REMOTE_SHA"
+    printf '{"object":{"type":"commit","sha":"%s"}}\\n' "$LMBOARD_TEST_REMOTE_SHA"
     ;;
   *) exit 2 ;;
 esac
@@ -88,12 +88,12 @@ esac
             ...process.env,
             PATH: `${directory}:${process.env.PATH}`,
             GITHUB_OUTPUT: output,
-            LLMPK_TEST_SHA: sha,
-            LLMPK_TEST_VERSION: version,
+            LMBOARD_TEST_SHA: sha,
+            LMBOARD_TEST_VERSION: version,
             GITHUB_REPOSITORY: "owner/repo",
-            LLMPK_TEST_REMOTE_SHA: remote,
-            LLMPK_TEST_REF_SHA: annotated ? "c".repeat(40) : remote,
-            LLMPK_TEST_REF_TYPE: annotated ? "tag" : "commit",
+            LMBOARD_TEST_REMOTE_SHA: remote,
+            LMBOARD_TEST_REF_SHA: annotated ? "c".repeat(40) : remote,
+            LMBOARD_TEST_REF_TYPE: annotated ? "tag" : "commit",
           },
         },
       );

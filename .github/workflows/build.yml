@@ -69,7 +69,7 @@ jobs:
           bash -n install.sh
 
       - name: Offline tests
-        run: env -u LLMPK_LIVE bun run test
+        run: env -u LMBOARD_LIVE bun run test
 
       - name: Build native executable
         env:
@@ -86,7 +86,7 @@ jobs:
 
       - uses: actions/upload-artifact@v7
         with:
-          name: llmpk-${{ matrix.target }}
+          name: lmboard-${{ matrix.target }}
           path: |
             dist/*.tar.gz
             dist/*.tar.gz.sha256

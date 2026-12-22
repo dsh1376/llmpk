@@ -35,7 +35,7 @@ describe("network boundary", () => {
   });
 
   test("429 retains full history and persists the server cooldown across reloads", async () => {
-    const directory = await mkdtemp(join(tmpdir(), "llmpk-429-test-"));
+    const directory = await mkdtemp(join(tmpdir(), "lmboard-429-test-"));
     try {
       const body = await Bun.file(
         new URL("../fixtures/aihot_codex_resets.json", import.meta.url),
@@ -78,7 +78,7 @@ describe("network boundary", () => {
   });
 
   test("cold-cache 429 uses the recent API, labels partial history and caches it separately", async () => {
-    const directory = await mkdtemp(join(tmpdir(), "llmpk-recent-test-"));
+    const directory = await mkdtemp(join(tmpdir(), "lmboard-recent-test-"));
     try {
       const body = await Bun.file(
         new URL("../fixtures/aihot_codex_resets.json", import.meta.url),
@@ -108,7 +108,7 @@ describe("network boundary", () => {
   });
 
   test("concurrent reset loads share one upstream request", async () => {
-    const directory = await mkdtemp(join(tmpdir(), "llmpk-concurrent-test-"));
+    const directory = await mkdtemp(join(tmpdir(), "lmboard-concurrent-test-"));
     try {
       const body = await Bun.file(
         new URL("../fixtures/aihot_codex_resets.json", import.meta.url),
@@ -134,7 +134,7 @@ describe("network boundary", () => {
   });
 
   test("cancelling one reset caller does not abort another caller", async () => {
-    const directory = await mkdtemp(join(tmpdir(), "llmpk-cancel-test-"));
+    const directory = await mkdtemp(join(tmpdir(), "lmboard-cancel-test-"));
     try {
       const body = await Bun.file(
         new URL("../fixtures/aihot_codex_resets.json", import.meta.url),
@@ -169,7 +169,7 @@ describe("network boundary", () => {
   test.each(["date", "missing", "invalid"])(
     "429 honors %s Retry-After without cached history",
     async (format) => {
-      const directory = await mkdtemp(join(tmpdir(), "llmpk-retry-after-test-"));
+      const directory = await mkdtemp(join(tmpdir(), "lmboard-retry-after-test-"));
       try {
         const now = Math.floor(Date.now() / 1000) * 1000;
         const headers =
@@ -202,7 +202,7 @@ describe("network boundary", () => {
   );
 
   test("parser failures stay errors even when an expired full snapshot exists", async () => {
-    const directory = await mkdtemp(join(tmpdir(), "llmpk-shape-test-"));
+    const directory = await mkdtemp(join(tmpdir(), "lmboard-shape-test-"));
     try {
       const path = join(directory, "codex-resets.json");
       await Bun.write(
@@ -227,7 +227,7 @@ describe("network boundary", () => {
   });
 
   test("invalid persisted cooldown dates do not prevent loading full history", async () => {
-    const directory = await mkdtemp(join(tmpdir(), "llmpk-invalid-cooldown-test-"));
+    const directory = await mkdtemp(join(tmpdir(), "lmboard-invalid-cooldown-test-"));
     try {
       await Bun.write(
         join(directory, "codex-resets-cooldown.json"),
@@ -275,7 +275,7 @@ describe("network boundary", () => {
   });
 
   test("resets cache includes reloads, expires at ten minutes, ignores invalid data", async () => {
-    const directory = await mkdtemp(join(tmpdir(), "llmpk-cache-test-"));
+    const directory = await mkdtemp(join(tmpdir(), "lmboard-cache-test-"));
     try {
       const body = await Bun.file(
         new URL("../fixtures/aihot_codex_resets.json", import.meta.url),

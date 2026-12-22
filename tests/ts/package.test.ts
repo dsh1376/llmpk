@@ -15,9 +15,9 @@ import { basename, join } from "node:path";
 import { packageBinary, RELEASE_TARGETS, verifyAssets } from "../../scripts/package.ts";
 
 test("release archives retain the executable and verify every expected asset", async () => {
-  const directory = await mkdtemp(join(tmpdir(), "llmpk-package-test-"));
+  const directory = await mkdtemp(join(tmpdir(), "lmboard-package-test-"));
   try {
-    const binary = join(directory, "llmpk");
+    const binary = join(directory, "lmboard");
     await writeFile(binary, "fixture executable\n");
     await chmod(binary, 0o755);
     const release = join(directory, "release");
@@ -29,16 +29,16 @@ test("release archives retain the executable and verify every expected asset", a
       await copyFile(`${archive}.sha256`, join(release, `${basename(archive)}.sha256`));
     }
     expect(await verifyAssets(release)).toHaveLength(5);
-    const archive = join(release, `llmpk-${RELEASE_TARGETS[0]}.tar.gz`);
+    const archive = join(release, `lmboard-${RELEASE_TARGETS[0]}.tar.gz`);
     const listing = Bun.spawnSync(["tar", "-tzf", archive]);
     expect(listing.exitCode).toBe(0);
-    expect(listing.stdout.toString().trim()).toBe("llmpk");
-    const content = Bun.spawnSync(["tar", "-xOzf", archive, "llmpk"]);
+    expect(listing.stdout.toString().trim()).toBe("lmboard");
+    const content = Bun.spawnSync(["tar", "-xOzf", archive, "lmboard"]);
     expect(content.stdout.toString()).toBe("fixture executable\n");
     const extracted = join(directory, "extracted");
     await mkdir(extracted);
     expect(Bun.spawnSync(["tar", "-xzf", archive, "-C", extracted]).exitCode).toBe(0);
-    expect((await stat(join(extracted, "llmpk"))).mode & 0o111).toBe(0o111);
+    expect((await stat(join(extracted, "lmboard"))).mode & 0o111).toBe(0o111);
     const checksum = `${archive}.sha256`;
     const original = await readFile(checksum, "utf8");
     await writeFile(checksum, original.replace(/^[a-f0-9]{64}/, "0".repeat(64)));

@@ -5,7 +5,7 @@ import { parseArgs } from "node:util";
 
 export const RELEASE_TARGETS = ["x86_64-unknown-linux-gnu", "aarch64-apple-darwin"] as const;
 type ReleaseTarget = (typeof RELEASE_TARGETS)[number];
-const archiveName = (target: string) => `llmpk-${target}.tar.gz`;
+const archiveName = (target: string) => `lmboard-${target}.tar.gz`;
 const digest = async (path: string) =>
   createHash("sha256")
     .update(await readFile(path))
@@ -16,7 +16,7 @@ export async function packageBinary(target: ReleaseTarget, directory = "dist"): 
   await mkdir(directory, { recursive: true });
   const asset = archiveName(target);
   const archive = resolve(directory, asset);
-  const tar = Bun.spawnSync(["tar", "-czf", archive, "-C", resolve(directory), "llmpk"], {
+  const tar = Bun.spawnSync(["tar", "-czf", archive, "-C", resolve(directory), "lmboard"], {
     stdin: "ignore",
     stdout: "pipe",
     stderr: "pipe",
@@ -47,7 +47,7 @@ export async function verifyAssets(directory = "dist"): Promise<string[]> {
       stdout: "pipe",
       stderr: "pipe",
     });
-    if (listing.exitCode !== 0 || listing.stdout.toString().trim() !== "llmpk")
+    if (listing.exitCode !== 0 || listing.stdout.toString().trim() !== "lmboard")
       throw new Error(`invalid archive contents: ${asset}`);
   }
   return expected.map((name) => join(directory, name));

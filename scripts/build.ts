@@ -8,7 +8,7 @@ if (target && !["bun-linux-x64", "bun-darwin-arm64"].includes(target)) {
   throw new Error("supported build targets: bun-linux-x64, bun-darwin-arm64");
 }
 await mkdir("dist", { recursive: true });
-const output = resolve("dist/llmpk");
+const output = resolve("dist/lmboard");
 // Keep Ink's optional devtools module behind its runtime availability check.
 const args = [
   process.execPath,

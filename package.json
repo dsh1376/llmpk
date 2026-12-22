@@ -1,11 +1,11 @@
 {
-  "name": "llmpk",
+  "name": "lmboard",
   "version": "0.6.4",
   "description": "LLM leaderboards and AI news in your terminal",
   "type": "module",
   "license": "MIT",
   "bin": {
-    "llmpk": "src/cli.tsx"
+    "lmboard": "src/cli.tsx"
   },
   "scripts": {
     "start": "bun run src/cli.tsx",

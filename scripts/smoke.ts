@@ -5,8 +5,8 @@ import { parseArgs } from "node:util";
 import { BOARDS, VERSION } from "../src/model.ts";
 
 const { values } = parseArgs({ options: { binary: { type: "string" } }, strict: true });
-const binary = resolve(values.binary ?? "dist/llmpk");
-const directory = await mkdtemp(join(tmpdir(), "llmpk-smoke-"));
+const binary = resolve(values.binary ?? "dist/lmboard");
+const directory = await mkdtemp(join(tmpdir(), "lmboard-smoke-"));
 try {
   const run = (args: string[]) => {
     const result = Bun.spawnSync([binary, ...args], {

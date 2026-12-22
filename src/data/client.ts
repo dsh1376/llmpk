@@ -42,7 +42,7 @@ export async function fetchText(
           ? AbortSignal.any([signal, AbortSignal.timeout(20_000)])
           : AbortSignal.timeout(20_000),
         headers: {
-          "User-Agent": `Mozilla/5.0 (compatible; llmpk/${VERSION})`,
+          "User-Agent": `Mozilla/5.0 (compatible; lmboard/${VERSION})`,
           Accept: "text/html,application/json,*/*",
         },
       });
@@ -69,7 +69,7 @@ interface LoadOptions {
   now?: () => number;
 }
 export function cacheDirectory(): string {
-  return join(process.env.XDG_CACHE_HOME || join(homedir(), ".cache"), "llmpk");
+  return join(process.env.XDG_CACHE_HOME || join(homedir(), ".cache"), "lmboard");
 }
 
 const RESET_TTL = 600_000;

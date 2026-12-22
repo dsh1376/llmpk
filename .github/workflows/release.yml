@@ -79,7 +79,7 @@ jobs:
 
       - uses: actions/download-artifact@v8
         with:
-          pattern: llmpk-*
+          pattern: lmboard-*
           path: dist
           merge-multiple: true
 

@@ -112,7 +112,7 @@ class Viewport {
 }
 
 test("interactive resize repaints displaced rows without keyboard input", async () => {
-  const directory = await mkdtemp(join(tmpdir(), "llmpk-resize-test-"));
+  const directory = await mkdtemp(join(tmpdir(), "lmboard-resize-test-"));
   const viewport = new Viewport(160, 24);
   const decoder = new TextDecoder();
   let received = 0;
@@ -190,7 +190,7 @@ test("interactive resize repaints displaced rows without keyboard input", async 
 const QUERY = "\x1b]11;?\x07\x1b[c";
 /** Run the app in a private terminal, collecting its raw output. */
 async function launch(onOutput?: (terminal: Bun.Terminal, output: string) => void) {
-  const directory = await mkdtemp(join(tmpdir(), "llmpk-theme-test-"));
+  const directory = await mkdtemp(join(tmpdir(), "lmboard-theme-test-"));
   const decoder = new TextDecoder();
   const app = { output: "", lastData: 0 };
   const terminal = new Bun.Terminal({
@@ -334,6 +334,6 @@ test("CLI documents and validates the theme option", () => {
   expect(cli("--theme", "blue")).toEqual({
     code: 1,
     output: "",
-    error: "llmpk: --theme must be dark or light; see --help\n",
+    error: "lmboard: --theme must be dark or light; see --help\n",
   });
 });

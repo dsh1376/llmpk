@@ -1,7 +1,7 @@
-# llmpk
+# lmboard
 
-[![CI](https://github.com/dsh1376/llmpk/actions/workflows/ci.yml/badge.svg)](https://github.com/dsh1376/llmpk/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/dsh1376/llmpk)](https://github.com/dsh1376/llmpk/releases/latest)
+[![CI](https://github.com/dsh1376/lmboard/actions/workflows/ci.yml/badge.svg)](https://github.com/dsh1376/lmboard/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/dsh1376/lmboard)](https://github.com/dsh1376/lmboard/releases/latest)
 
 Browse LLM leaderboards and AI news in your terminal. Written in TypeScript with Bun, React and Ink. Ink provides Yoga for terminal flexbox layout.
 
@@ -30,8 +30,8 @@ No API keys or headless browser. All six sources load concurrently over HTTP.
 Requires [Bun 1.4.0 or later](https://bun.sh/docs/installation).
 
 ```sh
-git clone https://github.com/dsh1376/llmpk.git
-cd llmpk
+git clone https://github.com/dsh1376/lmboard.git
+cd lmboard
 bun install --frozen-lockfile
 bun run start
 ```
@@ -40,7 +40,7 @@ Build a standalone executable, which includes Bun and Yoga:
 
 ```sh
 bun run build
-./dist/llmpk
+./dist/lmboard
 ```
 
 On macOS, the build script applies an ad hoc signature to the generated executable. No certificate or keychain access is required.
@@ -50,10 +50,10 @@ On macOS, the build script applies an ad hoc signature to the generated executab
 For a published release:
 
 ```sh
-curl -fsSL https://github.com/dsh1376/llmpk/releases/latest/download/install.sh | bash
+curl -fsSL https://github.com/dsh1376/lmboard/releases/latest/download/install.sh | bash
 ```
 
-The release workflow builds macOS Apple Silicon (`aarch64-apple-darwin`) and Linux x86_64 (`x86_64-unknown-linux-gnu`) archives. Set `LLMPK_INSTALL_DIR` to choose the install directory, or `LLMPK_VERSION` to select a release tag. Existing published releases can still contain an earlier implementation; use a source checkout to run this TypeScript rewrite before its release.
+The release workflow builds macOS Apple Silicon (`aarch64-apple-darwin`) and Linux x86_64 (`x86_64-unknown-linux-gnu`) archives. Set `LMBOARD_INSTALL_DIR` to choose the install directory, or `LMBOARD_VERSION` to select a release tag. Releases up to v0.6.4 use the old name `llmpk`; also set `LMBOARD_BIN=llmpk` to install one. Existing published releases can still contain an earlier implementation; use a source checkout to run this TypeScript rewrite before its release.
 
 ## Usage
 
@@ -76,7 +76,7 @@ bun run start --theme light
 
 The standalone executable accepts the same options. `--help` lists CLI options; `?` opens help inside the TUI. Dates and times use UTC. A dash means the source did not provide a value.
 
-At startup llmpk asks the terminal for its background color and picks the matching palette. It uses the dark palette if the terminal does not answer within 200 ms. `--theme` skips the question. Snapshots use the dark palette unless `--theme` is set.
+At startup lmboard asks the terminal for its background color and picks the matching palette. It uses the dark palette if the terminal does not answer within 200 ms. `--theme` skips the question. Snapshots use the dark palette unless `--theme` is set.
 
 ### Navigation
 
@@ -149,13 +149,13 @@ AA's cached price is `(7 × cache hit + 2 × input + output) / 10`, in USD per m
 
 `●` marks a reset, `◆` a credit, and `+` multiple events that day. Green means confirmed, yellow likely, and blue announced. Calendar days use `confirmedAt`, otherwise `createdAt`, in UTC. Counts and median reset gaps use effective timestamps in the past 90 days. AIHOT's own calendar uses Beijing time, so a day can differ.
 
-The reset API allows one full-history read per 10 minutes. Successful parsed responses are cached at `$XDG_CACHE_HOME/llmpk/codex-resets.json`, otherwise `~/.cache/llmpk/codex-resets.json`. Reload also respects this cache. On HTTP 429, llmpk saves the server's `Retry-After` deadline in `codex-resets-cooldown.json` and shows existing history with a rate-limit warning. Without valid full history, it reads the official [recent-events API](https://aihot.news/api/v1/codex-resets/recent), caches it separately in `codex-resets-recent.json`, and labels the calendar incomplete. Partial history does not show 90-day counts or gap statistics. Parse failures and other HTTP errors remain errors. Demo mode never writes the cache.
+The reset API allows one full-history read per 10 minutes. Successful parsed responses are cached at `$XDG_CACHE_HOME/lmboard/codex-resets.json`, otherwise `~/.cache/lmboard/codex-resets.json`. Reload also respects this cache. On HTTP 429, lmboard saves the server's `Retry-After` deadline in `codex-resets-cooldown.json` and shows existing history with a rate-limit warning. Without valid full history, it reads the official [recent-events API](https://aihot.news/api/v1/codex-resets/recent), caches it separately in `codex-resets-recent.json`, and labels the calendar incomplete. Partial history does not show 90-day counts or gap statistics. Parse failures and other HTTP errors remain errors. Demo mode never writes the cache.
 
 ## How it works
 
 `src/data/client.ts` fetches all boards asynchronously with Bun's native `fetch`. Each request has a 20-second timeout. Network faults and 5xx responses get up to two retries, after one and two seconds. Parse errors and 4xx responses are reported without retrying.
 
-The AA page embeds React Server Component chunks in `self.__next_f.push` calls. The parser reads `initialModels` and keeps each model ID separate. Variants share a release URL and a date from [AA navigation](https://artificialanalysis.ai/api/nav). Older pages include release dates in `modelsAndReleases`. Slopalytics supplies a hashed JavaScript bundle; llmpk parses only the literal syntax of its model and palette data and never executes the downloaded bundle. Other sources use JSON.
+The AA page embeds React Server Component chunks in `self.__next_f.push` calls. The parser reads `initialModels` and keeps each model ID separate. Variants share a release URL and a date from [AA navigation](https://artificialanalysis.ai/api/nav). Older pages include release dates in `modelsAndReleases`. Slopalytics supplies a hashed JavaScript bundle; lmboard parses only the literal syntax of its model and palette data and never executes the downloaded bundle. Other sources use JSON.
 
 React manages view state. Each view is a pure function that returns styled lines and their click targets, so drawing and mouse input share one geometry. Ink draws the lines. Only the visible rows render. Reloads keep the selected row by ID. Source-shape errors appear on the affected board.
 
@@ -163,7 +163,7 @@ React manages view state. Each view is a pure function that returns styled lines
 
 ```sh
 bun run build
-./dist/llmpk --version
+./dist/lmboard --version
 bun run smoke
 
 # Release targets, built on their matching operating system
@@ -209,10 +209,10 @@ bun run test
 bun run format      # Format TypeScript and project JSON
 
 # Explicit live network checks, using temporary isolated caches
-LLMPK_LIVE=1 bun test tests/ts/live.test.ts
+LMBOARD_LIVE=1 bun test tests/ts/live.test.ts
 ```
 
-Offline tests cover committed fixtures, malformed input, RSC references, prices, timestamps, filtering, sorting, cache expiry, rate-limit cooldowns, rendered layouts, release source validation and release archives. Live tests are skipped unless `LLMPK_LIVE` is set; the reset check uses the recent-events API so it does not consume the full-history quota. CI explicitly disables live tests. `bun run dev` watches source changes.
+Offline tests cover committed fixtures, malformed input, RSC references, prices, timestamps, filtering, sorting, cache expiry, rate-limit cooldowns, rendered layouts, release source validation and release archives. Live tests are skipped unless `LMBOARD_LIVE` is set; the reset check uses the recent-events API so it does not consume the full-history quota. CI explicitly disables live tests. `bun run dev` watches source changes.
 
 ## Project structure
 
