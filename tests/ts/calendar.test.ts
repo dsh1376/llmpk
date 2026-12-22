@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { parseSource } from "../../src/data/sources.ts";
 import type { Row } from "../../src/model.ts";
 import {
@@ -9,6 +9,9 @@ import {
   statusTone,
 } from "../../src/tui/calendar.ts";
 import { type Action, type Block, type Hit, lineWidth, type Part } from "../../src/tui/text.ts";
+
+// The size sweep renders about 12,000 layouts, which can take over 5 seconds on a slow machine.
+setDefaultTimeout(30_000);
 
 const DAY = 86_400_000;
 const NOW = Date.parse("2026-10-24T07:10:00Z");

@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, setDefaultTimeout, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -16,6 +16,15 @@ function cli(...args: string[]) {
     output: result.stdout.toString(),
     error: result.stderr.toString(),
   };
+}
+
+// These tests start real processes, which can be slow on a shared machine.
+setDefaultTimeout(30_000);
+
+/** Poll until the condition holds or 10 seconds pass; the caller asserts the result. */
+async function until(condition: () => boolean) {
+  const deadline = performance.now() + 10_000;
+  while (!condition() && performance.now() < deadline) await Bun.sleep(10);
 }
 
 // Project Ink's cursor and erase sequences onto cells to check the visible frame.
@@ -142,27 +151,26 @@ test("interactive resize repaints displaced rows without keyboard input", async 
       },
     },
   );
-  const settled = async (previous: number) => {
-    for (let i = 0; i < 200; i++) {
-      if (received > previous && performance.now() - lastData > 100) return;
-      await Bun.sleep(10);
-    }
-    throw new Error(`terminal did not repaint: ${viewport.lines().join("\n")}`);
-  };
-  const checkFrame = (width: number, height: number) => {
+  /** Output can pause before the frame is complete, so wait for the frame and then for quiet. */
+  const checkFrame = async (width: number, height: number, previous: number) => {
     const snapshot = cli("--demo", "--snapshot", "--width", `${width}`, "--height", `${height}`);
     expect(snapshot.code).toBe(0);
-    expect(viewport.pending).toBe("");
-    expect(viewport.lines()).toEqual(
-      stripVTControlCharacters(snapshot.output)
-        .trimEnd()
-        .split("\n")
-        .map((line) => line.trimEnd()),
+    const frame = stripVTControlCharacters(snapshot.output)
+      .trimEnd()
+      .split("\n")
+      .map((line) => line.trimEnd());
+    await until(
+      () =>
+        received > previous &&
+        performance.now() - lastData > 100 &&
+        Bun.deepEquals(viewport.lines(), frame),
     );
+    expect(received).toBeGreaterThan(previous);
+    expect(viewport.pending).toBe("");
+    expect(viewport.lines()).toEqual(frame);
   };
   try {
-    await settled(0);
-    checkFrame(160, 24);
+    await checkFrame(160, 24, 0);
     for (const [width, height] of [
       [80, 24],
       [36, 8],
@@ -174,8 +182,7 @@ test("interactive resize repaints displaced rows without keyboard input", async 
       terminal.resize(width, height);
       // The private PTY has no foreground process group to receive the resize signal.
       child.kill("SIGWINCH");
-      await settled(previous);
-      checkFrame(width, height);
+      await checkFrame(width, height, previous);
     }
     terminal.write("q");
     expect(await child.exited).toBe(0);
@@ -222,13 +229,11 @@ async function launch(onOutput?: (terminal: Bun.Terminal, output: string) => voi
     app,
     child,
     terminal,
-    /** Wait for the alternate screen, then for output to stop. */
+    /** Wait for the footer, which ends the first frame, then for output to stop. */
     async ready() {
-      for (let i = 0; i < 400; i++) {
-        if (app.output.includes("\x1b[?1049h") && performance.now() - app.lastData > 100) return;
-        await Bun.sleep(10);
-      }
-      throw new Error(`app did not start: ${JSON.stringify(app.output)}`);
+      const drawn = () => stripVTControlCharacters(app.output).includes("? help");
+      await until(() => drawn() && performance.now() - app.lastData > 100);
+      if (!drawn()) throw new Error(`app did not start: ${JSON.stringify(app.output)}`);
     },
     async close() {
       child.kill();
@@ -279,7 +284,7 @@ test("a background reply after the timeout does not type into the filter or quit
       await Bun.sleep(60);
     }
     session.terminal.write("zq");
-    await Bun.sleep(100);
+    await until(() => stripVTControlCharacters(session.app.output).includes("zq"));
     expect(session.app.output).not.toContain("rgb:");
     expect(stripVTControlCharacters(session.app.output)).toContain("zq");
     expect(session.child.exitCode).toBeNull();
