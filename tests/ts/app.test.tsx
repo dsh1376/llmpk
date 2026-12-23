@@ -48,21 +48,6 @@ function start(width: number, height: number, props: Partial<Parameters<typeof A
     },
   };
 }
-/** Five Slopalytics models with one mode each. A higher score costs more. */
-function slopStates() {
-  const states = demoStates();
-  states.slop.rows = ["A", "B", "C", "D", "E"].map((name, i) => ({
-    id: name,
-    name: `Model ${name}`,
-    model: `Model ${name}`,
-    mode: "high",
-    modeOrder: 40,
-    provider: "Lab",
-    metrics: { intelligence: 60 - i * 8, price: 5 - i, time: 500 - i * 90, tokens: 9000 - i * 900 },
-    fields: {},
-  }));
-  return states;
-}
 const LEFT = "\x1b[D";
 const RIGHT = "\x1b[C";
 
@@ -154,60 +139,23 @@ test("the filter cursor and the newest input stay visible on a narrow screen", a
   expect(frame.split("\n").every((line) => Bun.stringWidth(line) <= 36)).toBe(true);
 });
 
-test("m switches chart and table, and arrows change the model and the X axis", async () => {
-  const app = start(100, 30, { initialBoard: 1, initialData: slopStates() });
-  await frameUntil(app, "m chart");
-  await app.keys("m");
-  expect(app.lastFrame()).toContain("m pareto");
-  expect(app.lastFrame()).toContain("Cost / task");
-  expect(app.lastFrame()).toContain("▌Model A");
-  await app.keys("j");
-  expect(app.lastFrame()).toContain("▌Model B");
-  await app.keys(RIGHT);
-  expect(app.lastFrame()).toContain("Time / task");
-  await app.keys(RIGHT);
-  expect(app.lastFrame()).toContain("Tokens / task");
-  await app.keys(RIGHT);
-  expect(app.lastFrame()).toContain("Cost / task");
-  await app.keys("m", "m");
-  expect(app.lastFrame()).toMatch(/▌\s+2 Model B/);
-});
-
-test("Slopalytics cycles through Pareto and carries the chosen mode back to the table", async () => {
-  const app = start(100, 30, { initialBoard: 1 });
-  await frameUntil(app, "m chart");
-  await app.keys("m", RIGHT);
-  expect(app.lastFrame()).toContain("m pareto");
-  await app.keys("m");
-  expect(app.lastFrame()).toContain("Pareto frontier");
-  expect(app.lastFrame()).toMatch(/Claude Opus 5\.5\s+low\s+\$0\.551\d*\s+42\.31/);
-  expect(app.lastFrame()).toContain(" 2/2");
-  await app.keys(LEFT);
-  expect(app.lastFrame()).toContain(" 1/2");
-  await app.keys("o", "v", "m");
-  expect(app.line(1)).toContain("Intel ↓");
-  expect(app.lastFrame()).toMatch(/▌\s+2 ▪ Claude Opus 5\.5\s+low/);
-  expect(app.lastFrame()).toContain(" 2/3");
-  await app.keys("m");
-  expect(app.lastFrame()).toContain("Time / task");
-});
-
 test("v shows the best mode of each model and keeps the model selected", async () => {
   const app = start(120, 24);
   await frameUntil(app, " 1/4");
   await app.keys("j", "v");
   expect(app.lastFrame()).toContain(" 1/3");
-  expect(app.lastFrame()).toContain("v all modes");
+  expect(app.lastFrame()).toContain("v best creators");
   expect(app.line(2)).toMatch(/▌\s+1 ▪ Claude Opus 5\.5\s+max/);
-  await app.keys("v");
+  await app.keys("v", "v");
   expect(app.lastFrame()).toContain("/4");
+  expect(app.lastFrame()).toContain("v best modes");
 });
 
 test("removed keys and letters do nothing", async () => {
   const app = start(120, 24);
   await frameUntil(app, " 1/4");
   const before = app.lastFrame();
-  await app.keys("i", "p", "s", "c", "z", "d", "t", "u", "a", "f");
+  await app.keys("i", "p", "z", "t", "u", "a");
   expect(app.lastFrame()).toBe(before ?? "");
 });
 
@@ -282,19 +230,6 @@ test("clicking the last tab opens Resets on a narrow terminal", async () => {
   await frameUntil(app, "6 Resets");
 });
 
-test("a click on a chart label selects its model", async () => {
-  const app = start(100, 30, { initialBoard: 1, initialData: slopStates() });
-  await frameUntil(app, "m chart");
-  await app.keys("m");
-  const y =
-    app
-      .lastFrame()
-      ?.split("\n")
-      .findIndex((line) => line.includes(" Model C")) ?? -1;
-  app.click(y, "Model C");
-  await frameUntil(app, "▌Model C");
-});
-
 test("a fresh full snapshot clears the earlier rate-limit and partial-history warning", async () => {
   const directory = await mkdtemp(join(tmpdir(), "lmboard-warning-test-"));
   const originalCache = process.env.XDG_CACHE_HOME;
@@ -327,16 +262,16 @@ test("a fresh full snapshot clears the earlier rate-limit and partial-history wa
 });
 
 test("keys and wheel reports that arrive together each count", async () => {
-  const app = start(120, 30, { initialBoard: 1, initialData: slopStates() });
-  await frameUntil(app, "m chart");
-  await app.keys("m", "\x1b[B\x1b[B\x1b[B");
-  expect(app.lastFrame()).toContain(" 4/5");
+  const app = start(120, 30);
+  await frameUntil(app, " 1/4");
+  await app.keys("\x1b[B\x1b[B\x1b[B");
+  expect(app.lastFrame()).toContain(" 4/4");
   await app.keys("\x1b[<64;9;9M\x1b[<64;9;9M");
-  expect(app.lastFrame()).toContain(" 2/5");
+  expect(app.lastFrame()).toContain(" 2/4");
   await app.keys("jj");
-  expect(app.lastFrame()).toContain(" 4/5");
-  await app.keys("m", "m", "kkk");
-  expect(app.lastFrame()).toContain(" 1/5");
+  expect(app.lastFrame()).toContain(" 4/4");
+  await app.keys("kkk");
+  expect(app.lastFrame()).toContain(" 1/4");
 });
 
 test("moving the pointer during a click keeps the clicked item", async () => {
@@ -397,7 +332,7 @@ test("board keys work while details are open", async () => {
   const app = start(80, 24);
   await frameUntil(app, " 1/4");
   await app.keys("\r", "2");
-  expect(app.line(1)).toContain("$/task");
+  expect(app.line(1)).toContain("Benchmarks");
 });
 
 test("a click on the bar chart header reverses the order", async () => {

@@ -1,5 +1,8 @@
 import type { Row } from "../model.ts";
+import type { Explorer } from "./explorer.ts";
 import { clean, ellipsis, fit, widthOf } from "./layout.ts";
+import type { ListKind } from "./listpanel.ts";
+import type { BoardState } from "./state.ts";
 import type { Ink } from "./theme.ts";
 
 /** One styled run of text. A line is a sequence of runs. */
@@ -12,13 +15,32 @@ export interface Part {
 }
 export type Line = Part[];
 
-/** What a mouse click does. Row and series numbers index the visible lists. */
+/** What a mouse click does. Row numbers index the visible list. */
 export type Action =
   | { type: "tab"; index: number }
   | { type: "row"; index: number }
   | { type: "sort"; key: string }
-  | { type: "series"; index: number }
+  /** Select a model variant of a chart. */
+  | { type: "point"; id: string }
+  /** Highlight all variants of a model. */
+  | { type: "family"; family: string }
+  /** Inspect a day of a usage chart. */
+  | { type: "day"; index: number }
+  /** Emphasize one series of a usage chart. */
+  | { type: "focus"; id: string }
+  /** Any other change of a chart board, such as an option or a listed model. */
+  | { type: "explorer"; apply: (state: Explorer) => Explorer }
   | { type: "month"; delta: number }
+  /** Any other change of a ranking board, such as a chart option. */
+  | { type: "board"; apply: (state: BoardState) => BoardState }
+  /** Open the list of filters, metrics or categories. */
+  | { type: "list"; kind: ListKind }
+  /** Choose an entry of the open list. */
+  | { type: "pick"; id: string }
+  /** Show other models of the comparison. */
+  | { type: "page"; delta: number }
+  /** Open an entry of the board directory: a board ID or the address of a web page. */
+  | { type: "entry"; id: string }
   /** A list scrollbar cell. `ratio` runs from 0 at the top to 1. */
   | { type: "scroll"; ratio: number }
   /** A details or help scrollbar cell. */
@@ -70,8 +92,8 @@ export const shift = (hits: Hit[], x: number, y: number): Hit[] =>
   hits.map((hit) => ({ ...hit, x: hit.x + x, y: hit.y + y }));
 
 /** The provider color of a row, if its source gives one. */
-export const swatch = (row: Pick<Row, "color" | "lightColor">): Ink | undefined =>
-  row.color ? { dark: row.color, light: row.lightColor } : undefined;
+export const swatch = (row: Pick<Row, "color">): Ink | undefined =>
+  row.color ? { dark: row.color } : undefined;
 
 export const cell = (
   text: string,

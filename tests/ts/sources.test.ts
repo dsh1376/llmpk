@@ -141,60 +141,6 @@ describe("source parity", () => {
       expect(split(name)).toEqual([name, "", undefined]);
   });
 
-  test("Slopalytics parses literals safely and drops deprecated models", async () => {
-    const rows = parseSource("slop", await fixture("slopalytics_bundle.js"));
-    expect(rows.length).toBeGreaterThanOrEqual(2);
-    expect(rows.some((row) => row.name.includes("["))).toBe(true);
-    expect(() => parseSource("slop", "models:[{id:`x`,name:evil()}]")).toThrow();
-  });
-
-  test("Slopalytics separates modes and takes colors from the site palette", async () => {
-    const body = await fixture("slopalytics_bundle.js");
-    const rows = parseSource("slop", body);
-    expect(rows.map((row) => [row.model, row.mode, row.modeOrder])).toEqual([
-      ["Claude Opus 5.5", "max", 60],
-      ["Claude Opus 5.5", "low", 20],
-      ["Apertus 70B Instruct", "non-reasoning", 0],
-    ]);
-    const palette = (source: string) =>
-      parseSource("slop", source).map((row) => [row.color, row.lightColor, row.featured]);
-    expect(palette(body)).toEqual([
-      ["#df9477", "#ae5235", true],
-      ["#df9477", "#ae5235", true],
-      ["#a8cd79", "#486d30", undefined],
-    ]);
-    // The site prefers the tier map, then the extra map, then the lab.
-    const layered = body
-      .replace('L={"claude-opus-5-5"', 'L={"other"')
-      .replace('R={"apertus-70b-instruct"', 'R={"claude-opus-5-5"');
-    expect(palette(layered)).toEqual([
-      ["#a8cd79", "#486d30", undefined],
-      ["#a8cd79", "#486d30", undefined],
-      [undefined, undefined, undefined],
-    ]);
-    expect(palette(layered.replace('R={"claude-opus-5-5"', 'R={"other"'))[0]).toEqual([
-      "#df9477",
-      "#ae5235",
-      undefined,
-    ]);
-  });
-
-  test("Slopalytics keeps rows without a usable palette", async () => {
-    const body = await fixture("slopalytics_bundle.js");
-    const table = body.slice(0, body.indexOf(",L={"));
-    for (const source of [
-      table,
-      body.replaceAll("light-dark(", "oklch("),
-      body.replaceAll("color:`light-dark", "color:shade`light-dark"),
-      `${table},L={"claude-opus-5-5":{tier:\`Large\`,`,
-    ]) {
-      const rows = parseSource("slop", source);
-      expect(rows).toHaveLength(3);
-      expect(rows.every((row) => !row.color && !row.lightColor && !row.featured)).toBe(true);
-    }
-    expect(() => parseSource("slop", body.replace("effortOrder:60", "effortOrder:x()"))).toThrow();
-  });
-
   test("Tracker keeps release/leak evidence", async () => {
     const rows = parseSource("tracker", await fixture("aitracker_model_pages.json"));
     expect(rows).toHaveLength(4);

@@ -2,12 +2,29 @@ import { describe, expect, test } from "bun:test";
 import { mkdtemp, readFile, rm, stat, utimes } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fetchText, loadBoard } from "../../src/data/client.ts";
+import { fetchText, loadBoard, loadHistory } from "../../src/data/client.ts";
+import { boardById } from "../../src/directory.ts";
+import type { Board, BoardId, Row } from "../../src/model.ts";
 
 describe("network boundary", () => {
   test("AA retains model variants and joins their shared release from navigation", async () => {
     const release = { slug: "minimax-m4", name: "MiniMax-M4" };
-    const model = { id: "max", release, name: "MiniMax-M4 (Max)", contextWindowTokens: 1000000 };
+    // The current page has these fields in every record that has a value.
+    const charted = {
+      parameters: null,
+      intelligenceIndexCostPerTask: null,
+      intelligenceIndexTimePerTask: null,
+      price1mInputTokens: null,
+      price1mOutputTokens: null,
+      timeToFirstAnswerToken: null,
+    };
+    const model = {
+      id: "max",
+      release,
+      name: "MiniMax-M4 (Max)",
+      contextWindowTokens: 1000000,
+      ...charted,
+    };
     const initialModels = [
       { ...model, outputSpeed: 78.06 },
       { ...model, id: "low", name: "MiniMax-M4 (Low)" },
@@ -304,5 +321,62 @@ describe("network boundary", () => {
     } finally {
       await rm(directory, { recursive: true, force: true });
     }
+  });
+});
+
+describe("histories", () => {
+  const fixture = (name: string) =>
+    Bun.file(new URL(`../fixtures/${name}`, import.meta.url)).text();
+  const board = (id: BoardId) => boardById(id) as Board;
+  const row = (id: string, url?: string) => ({ id, url }) as Row;
+
+  test("the speed interface receives the IDs of the models or of the hosts", async () => {
+    const calls: [string, RequestInit | undefined][] = [];
+    const body = await fixture("aa_speed.json");
+    const request = async (url: string, init?: RequestInit) => {
+      calls.push([url, init]);
+      return new Response(body);
+    };
+    const rows = [row("a"), row("b")];
+    await loadHistory(board("aa"), rows, undefined, { request });
+    const history = await loadHistory(board("aa/providers"), rows, undefined, { request });
+    expect(Object.keys(history.series)).toContain("cc16ca04");
+    expect(calls.map(([url, init]) => [url, init?.method, init?.body])).toEqual([
+      [
+        "https://artificialanalysis.ai/api/models/output-speed-over-time",
+        "POST",
+        '{"modelIds":["a","b"],"hostModelIds":[]}',
+      ],
+      [
+        "https://artificialanalysis.ai/api/models/output-speed-over-time",
+        "POST",
+        '{"modelIds":[],"hostModelIds":["a","b"]}',
+      ],
+    ]);
+  });
+
+  test("image hosts load the page of the first provider that exists", async () => {
+    const site = "https://artificialanalysis.ai/image";
+    const calls: string[] = [];
+    const page = await fixture("aa_snapshots.html");
+    const load = (status: number) =>
+      loadHistory(
+        board("aa/image-providers"),
+        [row("1", `${site}/models/a`), row("2", `${site}/models/a`), row("3", `${site}/models/b`)],
+        undefined,
+        {
+          request: async (url) => {
+            calls.push(url);
+            return url.endsWith("/a") ? new Response(null, { status }) : new Response(page);
+          },
+        },
+      );
+    expect(Object.keys((await load(404)).series)).toHaveLength(3);
+    expect(calls).toEqual([`${site}/providers/a`, `${site}/providers/b`]);
+    // Any other status is an error of the site, not a model without hosts.
+    await expect(load(403)).rejects.toThrow("HTTP 403");
+    await expect(loadHistory(board("aa/image-providers"), [row("1")])).rejects.toThrow(
+      "no provider page",
+    );
   });
 });

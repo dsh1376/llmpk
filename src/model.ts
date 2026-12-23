@@ -2,11 +2,86 @@ import manifest from "../package.json" with { type: "json" };
 
 export const VERSION = manifest.version;
 
-export type BoardId = "aa" | "slop" | "tracker" | "hot" | "daily" | "resets";
-export type MetricFormat = "number" | "money" | "percent" | "tokens" | "duration" | "date";
-export type View = "table" | "chart" | "pareto" | "calendar";
-/** Screen family. It selects the list renderer and what Left and Right change. */
-export type Layout = "ranking" | "feed" | "calendar";
+/** The six tabs. */
+export type TabId = "aa" | "slop" | "tracker" | "hot" | "daily" | "resets";
+/** A tab, or a board of the Artificial Analysis directory in src/directory.ts. */
+export type BoardId = TabId | `aa/${string}`;
+export type MetricFormat =
+  | "number"
+  | "money"
+  | "percent"
+  | "tokens"
+  | "duration"
+  | "date"
+  | "day"
+  /** Elo ratings: whole numbers, as the source shows them. */
+  | "elo"
+  /** Half width of a 95% confidence interval. */
+  | "interval"
+  /** A fraction with three decimals, such as a Brier score. */
+  | "ratio";
+export type View =
+  | "table"
+  /** Bars of the active metric. */
+  | "chart"
+  /** The active metric against `BoardState.xKey`. */
+  | "scatter"
+  /** Parts of a total, from `Board.stacks`. */
+  | "stack"
+  /** Spread of repeated measurements, from `Board.ranges`. */
+  | "range"
+  /** Daily values of `Board.history`. */
+  | "history"
+  | "calendar";
+/** What the filter panel can select rows by. */
+export type Trait = "creator" | "weights" | "reasoning" | "size" | "input" | "host" | "status";
+/** A total and its parts. Every key is in `Board.columns` or `Board.extra`. */
+export interface Stack {
+  key: string;
+  label: string;
+  /** Omitted when the parts are contributions that need no separate total. */
+  total?: string;
+  parts: { key: string; label: string }[];
+}
+/** Percentiles of one measurement. Every key is in `Board.columns` or `Board.extra`. */
+export interface Range {
+  key: string;
+  label: string;
+  /** From the lowest to the highest: ends, quartiles and median. */
+  keys: [low: string, q1: string, median: string, q3: string, high: string];
+}
+/** One metric over the last days. */
+export interface HistoryFeed {
+  /** Key of the metric, in `Board.columns` or `Board.extra`. */
+  metric: string;
+  /**
+   * `page`: it comes with the rows. The others load when the view opens: `models` and `hosts`
+   * from the speed interface, `providers` from the page of any provider.
+   */
+  source: "page" | "models" | "hosts" | "providers";
+}
+export interface Sample {
+  /** Start of the day in UTC. */
+  time: number;
+  value: number;
+}
+export interface History {
+  /** Samples by row ID, oldest first. A row without any is absent. */
+  series: Record<string, Sample[]>;
+  /** What the source leaves out. */
+  note?: string;
+}
+/** A category of one board, such as an accent or an image style, with its own ratings. */
+export interface Slice {
+  key: string;
+  label: string;
+  rows: Row[];
+}
+/**
+ * Screen family. It selects the renderer and what Left and Right change. An explorer has
+ * charts with their own options and no list.
+ */
+export type Layout = "ranking" | "explorer" | "feed" | "calendar";
 export interface Column {
   key: string;
   label: string;
@@ -15,12 +90,44 @@ export interface Column {
   /** Detail label when it differs from `label`. */
   detail?: string;
   format: MetricFormat;
+  /**
+   * The better end: true is the low one, false the high one. Absent: neither is better. A list
+   * starts at the low end only for true.
+   */
   ascending?: boolean;
   /** Table cells, without the gap. */
   width: number;
 }
+/** Dotted path of a number in a source record, or the lower and upper ends of an interval. */
+export type MetricPath = string | [lower: string, upper: string];
+/** How a directory board reads its source. `metrics` maps column keys to record paths. */
+export interface Feed {
+  kind:
+    | "evaluation"
+    | "personality"
+    | "arena"
+    | "capability"
+    | "progress"
+    | "decision"
+    | "providers"
+    | "agents"
+    | "search"
+    | "hosts"
+    | "transcription"
+    | "streaming"
+    | "conversation"
+    | "voice"
+    | "releases"
+    | "chatbots"
+    | "agentperf"
+    | "rentals";
+  metrics: Record<string, MetricPath>;
+}
 export interface Board {
   id: BoardId;
+  /** Heading of the board in the directory. Tabs outside the directory have none. */
+  group?: string;
+  feed?: Feed;
   label: string;
   short: string;
   source: string;
@@ -29,11 +136,6 @@ export interface Board {
   layout: Layout;
   /** Views in `m` cycle order. The first is the initial view. */
   views: View[];
-  /**
-   * `bars` draws the active metric of each row. `lines` draws the first column
-   * against one of `axes` and joins the modes of each model.
-   */
-  chart?: { kind: "bars" } | { kind: "lines"; axes: string[] };
   /** What one row is called in the key hints. */
   item: string;
   /** Header of the name column. */
@@ -52,6 +154,13 @@ export interface Board {
   /** `y` copies the row URL in place of its name. */
   copyUrl?: boolean;
   columns: Column[];
+  /** Metrics that charts, axes, comparison and details use, but the table does not show. */
+  extra?: Column[];
+  /** X axes of the scatter view, best first. Each is a key of `columns` or `extra`. */
+  axes?: string[];
+  stacks?: Stack[];
+  ranges?: Range[];
+  history?: HistoryFeed;
 }
 export interface Row {
   id: string;
@@ -64,39 +173,38 @@ export interface Row {
   /** Low to high effort. 0 is non-reasoning. */
   modeOrder?: number;
   provider: string;
-  /** Source color. Without `lightColor` it is adapted to the terminal background. */
+  /** Source color. It is adapted to the terminal background. */
   color?: string;
-  /** Source color for light backgrounds. */
-  lightColor?: string;
-  /** The source shows this model in its own default chart. */
-  featured?: boolean;
+  /** The source marks this model as superseded. Lists hide it until `x` shows it. */
+  deprecated?: boolean;
+  /** Values for the filter panel. A trait that the source does not give is absent. */
+  traits?: Partial<Record<Trait, string[]>>;
   metrics: Record<string, number | null>;
   fields: Record<string, string>;
   summary?: string;
   url?: string;
   event?: { day: string; kind: string; status: string; timestamp: number | null };
 }
-const col = (
+export const col = (
   key: string,
   label: string,
   format: MetricFormat = "number",
-  ascending = false,
+  /** null: neither end is better. */
+  ascending: boolean | null = false,
   width = 7,
   labels: Pick<Column, "short" | "detail"> = {},
-): Column => ({ key, label, format, ascending, width, ...labels });
-const TABLE_CHART: View[] = ["table", "chart"];
-export const BOARDS: Board[] = [
+): Column => ({ key, label, format, ascending: ascending ?? undefined, width, ...labels });
+export const BOARDS: (Board & { id: TabId })[] = [
   {
     id: "aa",
+    group: "Models",
     label: "AA",
     short: "AA",
     source: "artificialanalysis.ai",
     url: "https://artificialanalysis.ai/leaderboards/models",
     description: "Model intelligence, speed and token economics",
     layout: "ranking",
-    views: TABLE_CHART,
-    // The price is per token, so all modes of a model share it and cannot form a line.
-    chart: { kind: "bars" },
+    views: ["table", "chart"],
     item: "row",
     nameLabel: "Model",
     variants: true,
@@ -107,6 +215,17 @@ export const BOARDS: Board[] = [
       col("cache", "Cache", "percent", false, 7, { detail: "Cache discount" }),
       col("context", "Context", "tokens", false, 9),
     ],
+    extra: [
+      col("released", "Release date", "day", null, 10, { short: "Released" }),
+      col("parameters", "Parameters (billions)", "number", null, 8, { short: "Params" }),
+      col("costPerTask", "Cost / task", "money", true, 9, { short: "$/task" }),
+      col("time", "Time / task", "duration", true, 7, { short: "Time" }),
+      col("inputPrice", "Input /M", "money", true, 9, { short: "In $/M" }),
+      col("outputPrice", "Output /M", "money", true, 9, { short: "Out $/M" }),
+      col("firstToken", "First answer token", "duration", true, 7, { short: "1st ans" }),
+    ],
+    axes: ["costPerTask", "time", "price", "released", "parameters", "context", "speed"],
+    history: { metric: "speed", source: "models" },
   },
   {
     id: "slop",
@@ -114,20 +233,12 @@ export const BOARDS: Board[] = [
     short: "Slop",
     source: "slopalytics.com",
     url: "https://slopalytics.com/",
-    description: "Intelligence and compute per index task",
-    layout: "ranking",
-    views: [...TABLE_CHART, "pareto"],
-    chart: { kind: "lines", axes: ["price", "time", "tokens"] },
-    item: "row",
+    description: "Intelligence, cost, time and tokens of models, and coding agent usage",
+    layout: "explorer",
+    views: ["chart"],
+    item: "model",
     nameLabel: "Model",
-    variants: true,
-    columns: [
-      col("intelligence", "Intelligence", "number", false, 7, { short: "Intel" }),
-      col("price", "Cost / task", "money", true, 8, { short: "$/task" }),
-      col("time", "Time / task", "duration", true, 7, { short: "Time" }),
-      col("tokens", "Tokens / task", "tokens", true, 8, { short: "Tokens" }),
-      col("speed", "t/s", "number", false, 7, { detail: "Speed t/s" }),
-    ],
+    columns: [],
   },
   {
     id: "tracker",
@@ -198,75 +309,63 @@ export const BOARDS: Board[] = [
   },
 ];
 
-/** The view that `m` selects after `view`. */
-export function nextView(board: Board, view: View): View {
-  return board.views[(board.views.indexOf(view) + 1) % board.views.length] ?? "table";
-}
+/** A metric of a board, also one that its table does not show. */
+export const metricOf = (board: Board, key: string): Column | undefined =>
+  board.columns.find((column) => column.key === key) ??
+  board.extra?.find((column) => column.key === key);
 
 export function formatValue(value: number | null | undefined, format: MetricFormat): string {
   if (value == null || !Number.isFinite(value)) return "-";
   switch (format) {
     case "money":
-      return value > 0 && value < 0.01 ? "<$0.01" : `$${value.toFixed(2)}`;
+      return value > 0 && value < 0.0001
+        ? "<$0.0001"
+        : `$${value > 0 && value < 0.0095 ? +value.toPrecision(2) : value.toFixed(2)}`;
     case "percent":
       return `${(value * 100).toFixed(1)}%`;
     // The limits are the values that round up to the next unit.
     case "tokens":
-      return value >= 999_950
-        ? `${+(value / 1e6).toFixed(1)}M`
-        : value >= 999.5
-          ? `${+(value / 1e3).toFixed(1)}k`
-          : `${Math.round(value)}`;
+      return value >= 999_950_000
+        ? `${+(value / 1e9).toFixed(1)}B`
+        : value >= 999_950
+          ? `${+(value / 1e6).toFixed(1)}M`
+          : value >= 999.5
+            ? `${+(value / 1e3).toFixed(1)}k`
+            : `${Math.round(value)}`;
     case "duration":
       return value >= 3597
         ? `${(value / 3600).toFixed(1)}h`
         : value >= 59.95
           ? `${(value / 60).toFixed(1)}m`
-          : `${value.toFixed(1)}s`;
+          : `${value.toFixed(value < 0.995 ? 2 : 1)}s`;
+    case "elo":
+      return `${Math.round(value)}`;
+    case "ratio":
+      return value.toFixed(3);
+    case "interval":
+      return `±${Math.round(value)}`;
     case "date":
       return new Date(value).toISOString().slice(0, 16).replace("T", " ");
+    case "day":
+      return new Date(value).toISOString().slice(0, 10);
     default:
       return Number.isInteger(value) ? `${value}` : value.toFixed(1);
   }
 }
 
-export function matchingRows(rows: Row[], filter: string): Row[] {
-  const terms = filter.toLocaleLowerCase().split(/\s+/).filter(Boolean);
-  if (!terms.length) return rows.slice();
-  return rows.filter((row) => {
-    const text =
-      `${row.name} ${row.provider} ${Object.values(row.fields).join(" ")} ${row.summary ?? ""}`.toLocaleLowerCase();
-    return terms.every((term) => text.includes(term));
-  });
-}
-
 export function visibleRows(rows: Row[], filter: string, sort: string, ascending: boolean): Row[] {
-  return matchingRows(rows, filter).sort((a, b) => {
-    const av = a.metrics[sort];
-    const bv = b.metrics[sort];
-    if (av == null) return bv == null ? 0 : 1;
-    if (bv == null) return -1;
-    return ascending ? av - bv : bv - av;
-  });
-}
-
-type PricedRow = Row & { metrics: { price: number; intelligence: number } };
-
-/** At each cost keep only new high scores, including all ties at the same cost. */
-export function paretoRows(rows: Row[], filter: string): PricedRow[] {
-  const candidates = matchingRows(rows, filter).filter((row): row is PricedRow => {
-    const { price, intelligence } = row.metrics;
-    return price != null && price >= 0 && Number.isFinite(price) && Number.isFinite(intelligence);
-  });
-  candidates.sort(
-    (a, b) => a.metrics.price - b.metrics.price || b.metrics.intelligence - a.metrics.intelligence,
-  );
-  let best = -Infinity;
-  let cost = -Infinity;
-  return candidates.filter(({ metrics: { price, intelligence } }) => {
-    if (intelligence <= best) return intelligence === best && price === cost;
-    best = intelligence;
-    cost = price;
-    return true;
-  });
+  const terms = filter.toLocaleLowerCase().split(/\s+/).filter(Boolean);
+  return rows
+    .filter((row) => {
+      const text =
+        `${row.name} ${row.provider} ${Object.values(row.fields).join(" ")} ${row.summary ?? ""}`.toLocaleLowerCase();
+      return terms.every((term) => text.includes(term));
+    })
+    .sort((a, b) => {
+      const av = a.metrics[sort];
+      const bv = b.metrics[sort];
+      if (av == null) return bv == null ? 0 : 1;
+      if (bv == null) return -1;
+      return ascending ? av - bv : bv - av;
+    });
 }

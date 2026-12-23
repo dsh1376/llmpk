@@ -1,8 +1,21 @@
 import { mkdir, readFile, rename, stat, unlink, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
-import { BOARDS, type BoardId, type Row, VERSION } from "../model.ts";
-import { parseSource } from "./sources.ts";
+import { boardById } from "../directory.ts";
+import {
+  type Board,
+  type BoardId,
+  type History,
+  type Row,
+  type Slice,
+  type TabId,
+  VERSION,
+} from "../model.ts";
+import type { Catalog } from "../slop/types.ts";
+import type { UsageData } from "../tui/explorer.ts";
+import { parseDirectory, parseSnapshots, parseSpeedHistory, sourceUrl } from "./aa.ts";
+import { parseCatalog, parseHistory, parseUsage } from "./slopalytics.ts";
+import { catalogRows, parseSource } from "./sources.ts";
 
 class HttpError extends Error {
   constructor(
@@ -33,6 +46,8 @@ export async function fetchText(
   signal?: AbortSignal,
   request: Request = fetch,
   delay: (ms: number, signal?: AbortSignal) => Promise<void> = wait,
+  /** Data of a POST request that only reads. */
+  query?: unknown,
 ): Promise<string> {
   for (let attempt = 0; ; attempt++) {
     signal?.throwIfAborted();
@@ -44,7 +59,9 @@ export async function fetchText(
         headers: {
           "User-Agent": `Mozilla/5.0 (compatible; lmboard/${VERSION})`,
           Accept: "text/html,application/json,*/*",
+          ...(query === undefined ? {} : { "Content-Type": "application/json" }),
         },
+        ...(query === undefined ? {} : { method: "POST", body: JSON.stringify(query) }),
       });
       if (!response.ok)
         throw new HttpError(response.status, url, response.headers.get("Retry-After"));
@@ -62,6 +79,12 @@ export interface LoadResult {
   cached: boolean;
   partial?: boolean;
   warning?: string;
+  /** Data of an explorer board. */
+  catalog?: Catalog;
+  /** Categories of the board that have their own ratings. `rows` is the overall list. */
+  slices?: Slice[];
+  /** Daily values, when the page of the board has them. */
+  history?: History;
 }
 interface LoadOptions {
   cacheDirectory?: string | null;
@@ -254,14 +277,28 @@ export async function loadBoard(
   signal?: AbortSignal,
   options: LoadOptions = {},
 ): Promise<LoadResult> {
-  const board = BOARDS.find((board) => board.id === id);
+  const board = boardById(id);
   if (!board) throw new Error(`unknown board: ${id}`);
   if (id === "resets") return sharedResets(board.url, signal, options);
+  if (board.feed) {
+    const source = await fetchText(sourceUrl(board), signal, options.request);
+    return { cached: false, ...parseDirectory(board, source) };
+  }
+  const tab = id as TabId;
   let body = await fetchText(board.url, signal, options.request);
   if (id === "slop") {
     const path = /src=["'](\/assets\/index-[\w-]+\.js)["']/.exec(body)?.[1];
     if (!path) throw new Error("no app bundle linked from slopalytics.com");
     body = await fetchText(new URL(path, board.url).href, signal, options.request);
+    const catalog = parseCatalog(body);
+    return {
+      rows: catalogRows(catalog),
+      catalog,
+      cached: false,
+      warning: catalog.frontier.length
+        ? undefined
+        : "The site's default chart models are unavailable: its palette data changed",
+    };
   }
   if (id === "aa" && body.includes("/api/nav")) {
     let navigation: string;
@@ -270,17 +307,69 @@ export async function loadBoard(
     } catch (error) {
       signal?.throwIfAborted();
       return {
-        rows: parseSource(id, body),
+        rows: parseSource(tab, body),
         cached: false,
         warning: `Release dates unavailable: ${error instanceof Error ? error.message : String(error)}`,
       };
     }
-    return { rows: parseSource(id, body, navigation), cached: false };
+    return { rows: parseSource(tab, body, navigation), cached: false };
   }
-  const rows = parseSource(id, body);
-  const warning =
-    id === "slop" && !rows.some((row) => row.featured)
-      ? "The site's default chart models are unavailable: its palette data changed"
-      : undefined;
-  return { rows, cached: false, warning };
+  return { rows: parseSource(tab, body), cached: false };
+}
+
+/** Usage data of coding agents. The history only extends one chart, so its failure is a warning. */
+export async function loadUsage(
+  signal?: AbortSignal,
+  options: Pick<LoadOptions, "request"> = {},
+): Promise<UsageData> {
+  const data = (path: string) =>
+    fetchText(new URL(path, "https://slopalytics.com/data/").href, signal, options.request);
+  const history = data("t3-balance-history.json?v=3").then(parseHistory);
+  // The snapshot can fail first, and then nobody waits for the history.
+  history.catch(() => undefined);
+  const snapshot = parseUsage(await data("t3-usage.json"));
+  try {
+    return { snapshot, history: await history };
+  } catch (error) {
+    signal?.throwIfAborted();
+    const reason = error instanceof Error ? error.message : String(error);
+    return { snapshot, warning: `Full usage history unavailable: ${reason}` };
+  }
+}
+
+/** How many provider pages to try. A model without hosts has none. */
+const PROVIDER_PAGES = 3;
+/** Daily values of the rows of a board whose own page does not hold them. */
+export async function loadHistory(
+  board: Board,
+  rows: Row[],
+  signal?: AbortSignal,
+  options: Pick<LoadOptions, "request"> = {},
+): Promise<History> {
+  const { source } = board.history ?? {};
+  if (source === "models" || source === "hosts") {
+    const url = new URL("/api/models/output-speed-over-time", board.url).href;
+    const ids = rows.map((row) => row.id);
+    const query = {
+      modelIds: source === "models" ? ids : [],
+      hostModelIds: source === "hosts" ? ids : [],
+    };
+    return parseSpeedHistory(await fetchText(url, signal, options.request, wait, query));
+  }
+  if (source !== "providers") throw new Error(`no history to load for ${board.id}`);
+  const pages = new Set(
+    rows.flatMap(({ url }) =>
+      url?.includes("/models/") ? [url.replace("/models/", "/providers/")] : [],
+    ),
+  );
+  let failure: unknown = new Error("no provider page in the rows");
+  for (const page of [...pages].slice(0, PROVIDER_PAGES)) {
+    try {
+      return parseSnapshots(await fetchText(page, signal, options.request));
+    } catch (error) {
+      if (!(error instanceof HttpError) || error.status !== 404) throw error;
+      failure = error;
+    }
+  }
+  throw failure;
 }

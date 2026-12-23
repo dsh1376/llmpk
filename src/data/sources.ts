@@ -1,33 +1,50 @@
-import { type BoardId, formatValue, type Row } from "../model.ts";
-import { parseLiteralAfterModels, parseModelsLiteral } from "./literal.ts";
+import { formatValue, type Row, type TabId, type Trait } from "../model.ts";
+import type { Catalog } from "../slop/types.ts";
 import { afterKey, extractStream, objectsWith } from "./rsc.ts";
+import { parseCatalog } from "./slopalytics.ts";
 
 type ObjectData = Record<string, unknown>;
-const obj = (value: unknown): ObjectData => {
+export const obj = (value: unknown): ObjectData => {
   if (value == null) return {};
   if (typeof value !== "object" || Array.isArray(value)) throw new Error("expected data object");
   return value as ObjectData;
 };
-const arr = (value: unknown): unknown[] => {
+export const arr = (value: unknown): unknown[] => {
   if (value == null) return [];
   if (!Array.isArray(value)) throw new Error("expected data array");
   return value;
 };
-const str = (value: unknown): string => {
+export const str = (value: unknown): string => {
   if (value == null) return "";
   if (typeof value !== "string") throw new Error("expected string field");
   return value;
 };
-const num = (value: unknown): number | null => {
+export const num = (value: unknown): number | null => {
   if (value == null) return null;
   if (typeof value !== "number" || !Number.isFinite(value))
     throw new Error("expected finite numeric field");
   return value;
 };
-const bool = (value: unknown): boolean | null => {
+export const bool = (value: unknown): boolean | null => {
   if (value == null) return null;
   if (typeof value !== "boolean") throw new Error("expected boolean field");
   return value;
+};
+/** One of two filter values, from a boolean of the source. */
+export const choice = (value: unknown, yes: string, no: string) => {
+  const found = bool(value);
+  return found === null ? undefined : found ? yes : no;
+};
+/** Values of the filter panel. A trait that the source does not give is absent. */
+export const traits = (values: Partial<Record<Trait, string | string[]>>): Row["traits"] => {
+  // A name with a space around it would be a second filter value.
+  const known = Object.entries(values)
+    .map(([trait, value]) => {
+      const names = [value].flat().flatMap((name) => name?.trim() || []);
+      return [trait, names] as const;
+    })
+    .filter(([, value]) => value.length);
+  return known.length ? Object.fromEntries(known) : undefined;
 };
 const first = (...values: unknown[]): string => values.map(str).find((value) => value.trim()) ?? "";
 const date = (value: unknown, allowOffset = true): number | null => {
@@ -42,14 +59,13 @@ const utc = (value: unknown, allowOffset = true) => {
   const epoch = date(value, allowOffset);
   return epoch === null ? "-" : `${formatValue(epoch, "date")} UTC`;
 };
-const money = (value: number | null) => formatValue(value, "money");
-const count = (value: number | null) => formatValue(value, "tokens");
-const text = (value: unknown) => str(value) || "-";
-const color = (value: unknown) => (/^#[\da-f]{6}$/i.test(str(value)) ? str(value) : undefined);
+export const money = (value: number | null) => formatValue(value, "money");
+export const text = (value: unknown) => str(value) || "-";
+export const color = (value: unknown) =>
+  /^#[\da-f]{6}$/i.test(str(value)) ? str(value) : undefined;
 const metrics = (data: ObjectData, keys: Record<string, string>) =>
   Object.fromEntries(Object.entries(keys).map(([key, source]) => [key, num(data[source])]));
 
-// Slopalytics supplies the same numbers as `effortOrder`.
 const MODE_ORDER = new Map([
   ["non-reasoning", 0],
   ["minimal", 10],
@@ -62,7 +78,7 @@ const MODE_ORDER = new Map([
   ["persistent", 70],
 ]);
 
-function splitMode(name: string): Pick<Row, "model" | "mode" | "modeOrder"> {
+export function splitMode(name: string): Pick<Row, "model" | "mode" | "modeOrder"> {
   const [, base = "", group = ""] = /^(.*\S)\s*\(([^()]*)\)$/.exec(name) ?? [];
   const parts = group.split(", ");
   const mode = parts.map((part) => part.toLowerCase()).find((part) => MODE_ORDER.has(part));
@@ -77,6 +93,16 @@ function splitMode(name: string): Pick<Row, "model" | "mode" | "modeOrder"> {
     modeOrder: mode === undefined ? undefined : MODE_ORDER.get(mode),
   };
 }
+
+/** Metrics of the AA tab that its table does not show, and their record fields. */
+const AA_EXTRA = {
+  parameters: "parameters",
+  costPerTask: "intelligenceIndexCostPerTask",
+  time: "intelligenceIndexTimePerTask",
+  inputPrice: "price1mInputTokens",
+  outputPrice: "price1mOutputTokens",
+  firstToken: "timeToFirstAnswerToken",
+};
 
 function aa(body: string, navigation?: string): Row[] {
   const stream = extractStream(body);
@@ -98,6 +124,11 @@ function aa(body: string, navigation?: string): Row[] {
     const released = dates.get(str(model.releaseSlug));
     if (released) dates.set(str(model.slug), released);
   }
+  // A renamed field would leave a chart empty. Older pages do not have these fields.
+  if (current && models.length)
+    for (const key of Object.values(AA_EXTRA))
+      if (!models.some((value) => obj(value)[key] !== undefined))
+        throw new Error(`no record has ${key}: the column would be empty`);
   const seen = new Set<string>();
   return models.flatMap((value) => {
     const r = obj(value);
@@ -115,6 +146,7 @@ function aa(body: string, navigation?: string): Row[] {
     const uncached = input !== null && output !== null ? (3 * input + output) / 4 : null;
     const discount = hit !== null && input !== null && input > 0 ? 1 - hit / input : null;
     const weights = bool(r.isOpenWeights);
+    const released = dates.get(slug);
     const row: Row = {
       id,
       name: text(r.name),
@@ -129,6 +161,8 @@ function aa(body: string, navigation?: string): Row[] {
         }),
         price: blend,
         cache: discount,
+        released: num(released ? Date.parse(released) : null),
+        ...metrics(r, AA_EXTRA),
       },
       fields: {
         "Input /M": money(input),
@@ -136,10 +170,16 @@ function aa(body: string, navigation?: string): Row[] {
         "Cache hit /M": money(hit),
         "Cache write /M": money(write),
         "No cache 3:1 /M": money(uncached),
-        Released: dates.get(slug) || "-",
+        Released: released || "-",
         Weights: weights === null ? "-" : weights ? "Open" : "Closed",
       },
       url: slug ? `https://artificialanalysis.ai/models/${encodeURIComponent(slug)}` : undefined,
+      traits: traits({
+        creator: str(r.modelCreatorName),
+        weights: choice(r.isOpenWeights, "Open", "Closed"),
+        reasoning: choice(r.isReasoning, "Reasoning", "Non-reasoning"),
+        status: choice(r.deprecated, "Deprecated", "Current"),
+      }),
     };
     if (!id || seen.has(id)) return [];
     seen.add(id);
@@ -147,75 +187,15 @@ function aa(body: string, navigation?: string): Row[] {
   });
 }
 
-type Shades = Pick<Row, "color" | "lightColor">;
-
-// Bundle variable names change on each deploy, so the shape of the data finds each part.
-const SLOP_KEY = "(?:[\"'`][^\"'`]+[\"'`]|[\\w$]+)";
-const SLOP_TIERS = new RegExp(`\\{${SLOP_KEY}:\\{tier:`);
-const SLOP_EXTRAS = new RegExp(`\\{${SLOP_KEY}:\\{color:`);
-const SLOP_LABS = /\[\{id:["'`][^"'`]+["'`],name:["'`][^"'`]+["'`],color:/;
-
-function slopShades(body: string, opening: RegExp): Map<string, Shades> {
-  const shades = new Map<string, Shades>();
-  // A changed palette must not hide the rows. The client warns when no default model is found.
-  try {
-    const data = parseLiteralAfterModels(body, opening);
-    const entries = Array.isArray(data)
-      ? data.map((lab) => [str(obj(lab).id), lab] as const)
-      : Object.entries(obj(data));
-    for (const [key, value] of entries) {
-      const pair = /^light-dark\((#[\da-f]{6}),\s*(#[\da-f]{6})\)$/i.exec(str(obj(value).color));
-      if (pair) shades.set(key, { lightColor: pair[1], color: pair[2] });
-    }
-  } catch {
-    return new Map();
-  }
-  return shades;
-}
-
-function slop(body: string): Row[] {
-  const models = arr(parseModelsLiteral(body));
-  const tiers = slopShades(body, SLOP_TIERS);
-  const extras = slopShades(body, SLOP_EXTRAS);
-  const labs = slopShades(body, SLOP_LABS);
-  return models.flatMap((value) => {
-    const r = obj(value);
-    const id = str(r.id);
-    if (bool(r.deprecated) || !id) return [];
-    const effort = str(r.effortLabel).trim();
-    const family = str(r.family);
-    const suffix = effort && effort.toLowerCase() !== "non-reasoning" ? ` [${effort}]` : "";
-    return [
-      {
-        id,
-        name: `${text(r.name)}${suffix}`,
-        model: text(r.name),
-        mode: effort.toLowerCase(),
-        modeOrder: num(r.effortOrder) ?? undefined,
-        provider: str(r.labName).trim() || "-",
-        ...(tiers.get(family) ?? extras.get(family) ?? labs.get(str(r.lab))),
-        featured: tiers.has(family) || undefined,
-        metrics: metrics(r, {
-          intelligence: "intelligence",
-          price: "cost",
-          time: "time",
-          tokens: "tokens",
-          speed: "speed",
-        }),
-        fields: {
-          Intelligence: bool(r.estimated) ? "AA estimate (~)" : "Measured",
-          "Full run cost": money(num(r.costTotal)),
-          "Full run tokens": count(num(r.tokensTotal)),
-          Context: count(num(r.context)),
-          "Input /M": money(num(r.inputPrice)),
-          "Output /M": money(num(r.outputPrice)),
-          Released: text(r.released),
-        },
-        url: "https://slopalytics.com/",
-      },
-    ];
-  });
-}
+/** Search and copy names of the variants. The charts read the catalog itself. */
+export const catalogRows = (catalog: Catalog): Row[] =>
+  catalog.variants.map((variant) => ({
+    id: variant.id,
+    name: `${variant.name} [${variant.effortLabel}]`,
+    provider: variant.labName || "-",
+    metrics: {},
+    fields: {},
+  }));
 
 function tracker(body: string): Row[] {
   return arr(obj(JSON.parse(body)).pages).flatMap((value, index) => {
@@ -358,14 +338,14 @@ function resets(body: string): Row[] {
   });
 }
 
-export function parseSource(id: BoardId, body: string, aaNavigation?: string): Row[] {
+export function parseSource(id: TabId, body: string, aaNavigation?: string): Row[] {
   let rows: Row[];
   switch (id) {
     case "aa":
       rows = aa(body, aaNavigation);
       break;
     case "slop":
-      rows = slop(body);
+      rows = catalogRows(parseCatalog(body));
       break;
     case "tracker":
       rows = tracker(body);

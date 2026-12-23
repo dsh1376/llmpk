@@ -1,0 +1,219 @@
+[
+  {
+    "id": "a2357475-4e83-47bf-91a7-bf69f9c24c90",
+    "slug": "claude-opus-5-6",
+    "name": "Claude Opus 5.6 (Max, Default Fallback)",
+    "shortName": "Claude Opus 5.6 (max)",
+    "suffix": "Max, Default Fallback",
+    "release": {
+      "slug": "claude-opus-5-6",
+      "name": "Claude Opus 5.6"
+    },
+    "releaseDate": "2026-12-21",
+    "deprecated": false,
+    "isReasoning": true,
+    "effort": {
+      "slug": "max",
+      "label": "max",
+      "level": 60
+    },
+    "isOpenWeights": false,
+    "creator": {
+      "name": "Anthropic",
+      "color": "#cc785c"
+    },
+    "score": 1768.84,
+    "tokenCounts": {
+      "inputTokens": 2636694303,
+      "answerTokens": 14376218,
+      "reasoningTokens": 23329098,
+      "outputTokens": 37705316
+    },
+    "evalCost": {
+      "total": 1718.949006097498,
+      "input": 964.842686097,
+      "nonCacheInput": 0,
+      "cacheRead": 509.109534538,
+      "cacheWrite": 455.73315156,
+      "output": 754.10632,
+      "reasoning": 466.58196,
+      "answer": 287.52436
+    },
+    "evalTimePerTask": 1344.13626572359,
+    "lower95ci": 1744.98,
+    "upper95ci": 1792.7,
+    "sizeClass": "large",
+    "parameters": null,
+    "inputModalityImage": true,
+    "inputModalitySpeech": false,
+    "inputModalityVideo": false,
+    "intelligenceIndex": 64.8220829086,
+    "evalComputeProxy": null,
+    "averageTurnsPerTask": 49.6301369863
+  },
+  {
+    "id": "e994a6e0",
+    "slug": "muse-wonder-full",
+    "name": "Muse Wonder Full (Max)",
+    "shortName": "Muse Wonder Full (max)",
+    "suffix": "Max",
+    "release": {
+      "slug": "muse-wonder-full",
+      "name": "Muse Wonder Full"
+    },
+    "releaseDate": "2026-10-12",
+    "deprecated": false,
+    "isReasoning": true,
+    "effort": {
+      "slug": "max",
+      "label": "max",
+      "level": 60
+    },
+    "isOpenWeights": false,
+    "creator": {
+      "name": "Meta",
+      "color": "#0089f4"
+    },
+    "score": 1857.09,
+    "tokenCounts": {
+      "inputTokens": 1861861181,
+      "answerTokens": 14217849,
+      "reasoningTokens": 6000049,
+      "outputTokens": 20217898
+    },
+    "lower95ci": 1832.21,
+    "upper95ci": 1881.97,
+    "sizeClass": null,
+    "parameters": null,
+    "inputModalityImage": true,
+    "inputModalitySpeech": true,
+    "inputModalityVideo": true,
+    "intelligenceIndex": 46.4893123213,
+    "evalComputeProxy": null,
+    "averageTurnsPerTask": 70.55
+  },
+  {
+    "id": "0d3c777f",
+    "slug": "gpt-6-1-terra-non-reasoning",
+    "name": "GPT-6.1 Terra (Non-reasoning)",
+    "shortName": "GPT-6.1 Terra (non-reasoning)",
+    "suffix": "Non-reasoning",
+    "release": {
+      "slug": "gpt-6-1-terra",
+      "name": "GPT-6.1 Terra"
+    },
+    "releaseDate": "2026-10-26",
+    "deprecated": false,
+    "isReasoning": false,
+    "isOpenWeights": false,
+    "creator": {
+      "name": "OpenAI",
+      "color": "#1f1f1f"
+    },
+    "score": 1290.8,
+    "tokenCounts": {
+      "inputTokens": 109468254,
+      "answerTokens": 1382603,
+      "reasoningTokens": 0,
+      "outputTokens": 1382603
+    },
+    "evalCost": {
+      "total": 20.289854348532188,
+      "input": 13.3768393485,
+      "nonCacheInput": 0,
+      "cacheRead": 5.14410325631,
+      "cacheWrite": 8.23273609222,
+      "output": 6.913015,
+      "reasoning": 0,
+      "answer": 6.913015
+    },
+    "evalTimePerTask": 108.07138233616917,
+    "lower95ci": 1268.77,
+    "upper95ci": 1312.82,
+    "sizeClass": "large",
+    "parameters": null,
+    "inputModalityImage": true,
+    "inputModalitySpeech": false,
+    "inputModalityVideo": false,
+    "intelligenceIndex": 28.2089352769,
+    "evalComputeProxy": null,
+    "averageTurnsPerTask": 15.7681818182
+  },
+  {
+    "id": "0a7dda4d",
+    "slug": "deepseek-v3-1-terminus-reasoning",
+    "name": "DeepSeek V3.1 Terminus (Reasoning)",
+    "shortName": "DeepSeek V3.1 Terminus",
+    "suffix": "Reasoning",
+    "release": {
+      "slug": "deepseek-v3-1-terminus",
+      "name": "DeepSeek V3.1 Terminus"
+    },
+    "releaseDate": "2025-09-22",
+    "deprecated": true,
+    "isReasoning": true,
+    "isOpenWeights": true,
+    "creator": {
+      "name": "DeepSeek",
+      "color": "#2243e6"
+    },
+    "score": 720.29,
+    "lower95ci": 696.59,
+    "upper95ci": 743.99,
+    "sizeClass": "large",
+    "parameters": 685,
+    "inputModalityImage": false,
+    "inputModalitySpeech": false,
+    "inputModalityVideo": false,
+    "intelligenceIndex": null,
+    "evalComputeProxy": null,
+    "averageTurnsPerTask": 29.6757990868
+  },
+  {
+    "id": "2bfdd17a",
+    "slug": "gemma-3-27b",
+    "name": "Gemma 3 27B Instruct",
+    "shortName": "Gemma 3 27B",
+    "suffix": null,
+    "release": {
+      "slug": "gemma-3-27b-instruct",
+      "name": "Gemma 3 27B Instruct"
+    },
+    "releaseDate": "2025-03-12",
+    "deprecated": true,
+    "isReasoning": false,
+    "isOpenWeights": true,
+    "creator": {
+      "name": "Google",
+      "color": "#34A853"
+    },
+    "score": -398.42,
+    "tokenCounts": {
+      "inputTokens": 698439799,
+      "answerTokens": 4699637,
+      "reasoningTokens": 0,
+      "outputTokens": 4699637
+    },
+    "evalCost": {
+      "total": 0,
+      "input": 0,
+      "nonCacheInput": 0,
+      "cacheRead": 0,
+      "cacheWrite": 0,
+      "output": 0,
+      "reasoning": 0,
+      "answer": 0
+    },
+    "evalTimePerTask": 592.8932476740907,
+    "lower95ci": -417.69,
+    "upper95ci": -379.14,
+    "sizeClass": "small",
+    "parameters": 27.4,
+    "inputModalityImage": true,
+    "inputModalitySpeech": false,
+    "inputModalityVideo": false,
+    "intelligenceIndex": null,
+    "evalComputeProxy": 3956.22015232,
+    "averageTurnsPerTask": 250
+  }
+]

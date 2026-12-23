@@ -30,6 +30,12 @@ export function fit(value: string, width: number, right = false): string {
   const padding = " ".repeat(Math.max(0, width - widthOf(result)));
   return right ? padding + result : result + padding;
 }
+/** Truncates in the middle, so that texts that differ only at the end stay apart. */
+export function middleEllipsis(value: string, width: number): string {
+  if (widthOf(value) <= width) return value;
+  const tail = filterTail(value, Math.ceil(width / 2));
+  return `${fit(value, width - widthOf(tail)).trimEnd()}${tail}`;
+}
 /** Truncates to `width` cells with a trailing ellipsis when text is cut. No padding. */
 export function ellipsis(value: string, width: number): string {
   if (width <= 0) return "";
@@ -102,6 +108,8 @@ export function sidePaneWidth(board: Board, width: number, height: number): numb
 
 /** Below this width lists drop the provider mark and shorten modes and dates. */
 export const NARROW = 48;
+/** Name cells that stay when the active interval needs its column beside it. */
+const MIN_NAME = 8;
 const SHORT_MODES: Record<string, string> = {
   medium: "med",
   minimal: "min",
@@ -139,10 +147,24 @@ export function rankingLayout(
   const reserve = narrow ? 14 : 22;
   let name = width - lead - mode;
   const chosen = new Set<Column>();
-  for (const column of board.columns.toSorted(
-    (a, b) => Number(b.key === sort) - Number(a.key === sort),
-  )) {
-    if (chosen.size && name - column.width - 1 < reserve) continue;
+  // The active metric shows also when the table has no column for it.
+  const added = board.columns.some((column) => column.key === sort)
+    ? undefined
+    : board.extra?.find((column) => column.key === sort);
+  const columns = added ? [...board.columns, added] : board.columns;
+  // An interval is the error of the column before it, so it does not show without that column.
+  const measured = (column?: Column) =>
+    column?.format === "interval" && column !== added
+      ? columns[columns.indexOf(column) - 1]
+      : undefined;
+  const active = columns.find((column) => column.key === sort);
+  const partner = measured(active);
+  const order = (column: Column) => (column === active ? 0 : column === partner ? 1 : 2);
+  for (const column of columns.toSorted((a, b) => order(a) - order(b))) {
+    const base = measured(column);
+    if (base && column !== active && !chosen.has(base)) continue;
+    const least = column === partner ? MIN_NAME : reserve;
+    if (chosen.size && name - column.width - 1 < least) continue;
     chosen.add(column);
     name -= column.width + 1;
   }
@@ -153,7 +175,7 @@ export function rankingLayout(
     mode,
     provider,
     name: name - provider,
-    columns: board.columns.filter((column) => chosen.has(column)),
+    columns: columns.filter((column) => chosen.has(column)),
   };
 }
 
@@ -174,9 +196,6 @@ export function fitItems<T>(
   }
   return chosen;
 }
-export function wholeItems(items: string[], width: number, separator = " · "): string {
-  return fitItems(items.filter(Boolean), width, widthOf(separator), widthOf).join(separator);
-}
 
 export interface TabItem {
   index: number;
@@ -185,15 +204,29 @@ export interface TabItem {
 }
 /** Cells kept free at the right of named tabs for the source health. */
 const HEALTH_WIDTH = 12;
+/** A name behind the name of one tab: the board that the tab shows. */
+export interface TabTitle {
+  index: number;
+  text: string;
+}
+/** Tabs get narrower before a title gets shorter than this. */
+const TITLE_WIDTH = 16;
 /**
  * Use the longest names that fit, then drop padding, then all inactive names. A
  * one-cell gap for a separator precedes each board that starts a new layout.
  */
-export function tabBar(width: number, active: number, boards: Board[]): TabItem[] {
+/** Both ranking layouts compare models, so their tabs form one group. */
+const tabGroup = (board?: Board) => (board?.layout === "explorer" ? "ranking" : board?.layout);
+export function tabBar(
+  width: number,
+  active: number,
+  boards: Board[],
+  title?: TabTitle,
+): TabItem[] {
   const place = (text: (board: Board, index: number) => string) => {
     let x = 0;
     return boards.map((board, index) => {
-      if (index && board.layout !== boards[index - 1]?.layout) x++;
+      if (index && tabGroup(board) !== tabGroup(boards[index - 1])) x++;
       const item = { index, text: ` ${index + 1}${text(board, index)}`, x };
       x += widthOf(item.text);
       return item;
@@ -203,11 +236,24 @@ export function tabBar(width: number, active: number, boards: Board[]): TabItem[
     const last = items.at(-1);
     return last ? last.x + widthOf(last.text) : 0;
   };
-  for (const label of ["label", "short"] as const) {
-    const items = place((board) => ` ${board[label]} `);
-    if (end(items) + HEALTH_WIDTH <= width) return items;
-  }
-  const tight = place((board, index) => ` ${board.short}${index === active ? " " : ""}`);
-  if (end(tight) <= width) return tight;
-  return place((board, index) => (index === active ? ` ${board.short} ` : " "));
+  type Text = (more: string) => (board: Board, index: number) => string;
+  const name = (board: Board, index: number, key: "label" | "short", more: string) =>
+    index === title?.index ? `${board[key]}${more}` : board[key];
+  // Forms from the longest to the shortest, with the cells that each leaves free.
+  const forms: [keep: number, text: Text][] = [
+    [HEALTH_WIDTH, (more) => (board, i) => ` ${name(board, i, "label", more)} `],
+    [HEALTH_WIDTH, (more) => (board, i) => ` ${name(board, i, "short", more)} `],
+    [0, (more) => (board, i) => ` ${name(board, i, "short", more)}${i === active ? " " : ""}`],
+  ];
+  const narrowest: Text = (more) => (board, i) =>
+    i === active ? ` ${name(board, i, "short", more)} ` : " ";
+  const separator = " › ";
+  const whole = title ? separator.length + widthOf(title.text) : 0;
+  const needed = Math.min(whole, separator.length + TITLE_WIDTH);
+  const free = (keep: number, text: Text) => width - keep - end(place(text("")));
+  // A whole title beats long tab names. A cut title beats the cells for the health.
+  const [keep, text] = forms.find(([, text]) => free(HEALTH_WIDTH, text) >= whole) ??
+    forms.find(([keep, text]) => free(keep, text) >= needed) ?? [0, narrowest];
+  const room = free(keep, text) - separator.length;
+  return place(text(title && room > 0 ? `${separator}${middleEllipsis(title.text, room)}` : ""));
 }

@@ -1,28 +1,40 @@
 import { expect, test } from "bun:test";
 import { renderToString } from "ink";
 import { demoStates } from "../../src/data/demo.ts";
-import { BOARDS, type BoardId, formatValue, type Row, visibleRows } from "../../src/model.ts";
+import { boardById, DIRECTORY } from "../../src/directory.ts";
+import {
+  BOARDS,
+  type Board,
+  type BoardId,
+  formatValue,
+  type Row,
+  type TabId,
+  visibleRows,
+} from "../../src/model.ts";
 import { BODY_TOP, sidePaneWidth } from "../../src/tui/layout.ts";
 import { Screen, type ScreenProps, screenView } from "../../src/tui/screen.tsx";
 import {
   type BoardState,
   groupStep,
+  initialState,
   mouseDecoder,
   resetStats,
   rowsFor,
-  toggleBestOnly,
+  selectedIndex,
+  setBest,
+  toggleDeprecated,
 } from "../../src/tui/state.ts";
 
 const SIZES = [36, 47, 48, 60, 72, 80, 100, 120, 160, 220];
 const HEIGHTS = [8, 11, 12, 16, 24, 40];
 type Options = Partial<ScreenProps> & { state?: Partial<BoardState> };
-function props(id: BoardId, width: number, height: number, options: Options = {}): ScreenProps {
+function props(id: TabId, width: number, height: number, options: Options = {}): ScreenProps {
   const { state, ...rest } = options;
   const states = options.states ?? demoStates();
   states[id] = { ...states[id], ...state };
   return { width, height, active: BOARDS.findIndex((board) => board.id === id), ...rest, states };
 }
-function frame(id: BoardId, width: number, height: number, options?: Options): string {
+function frame(id: TabId, width: number, height: number, options?: Options): string {
   return renderToString(<Screen {...props(id, width, height, options)} />, { columns: width });
 }
 /** Text of the cells that a click target covers. */
@@ -115,7 +127,7 @@ test("the smallest terminal shows five rows with their mode and metric", () => {
   expect(lines[1]).toMatch(/Model\s+Mode\s+Intel ↓/);
   expect(lines[2]).toMatch(/^▌ {2}1 Model 0\s+med\s+60/);
   expect(lines[6]).toMatch(/5 Model 4\s+med\s+56/);
-  expect(lines[7]).toContain("/ find  Enter info  ? help  q quit");
+  expect(lines[7]).toContain("d boards  / find  ? help  q quit");
 });
 
 test("the mode has its own column and the default fallback stays in the details", () => {
@@ -128,7 +140,7 @@ test("the mode has its own column and the default fallback stays in the details"
 });
 
 test("header click targets match the metric columns", () => {
-  for (const id of ["aa", "slop", "tracker", "hot"] as const)
+  for (const id of ["aa", "tracker", "hot"] as const)
     for (const width of SIZES) {
       const output = frame(id, width, 24);
       const { hits } = screenView(props(id, width, 24));
@@ -184,7 +196,7 @@ test("bestOnly keeps one mode per model and the selected model", () => {
     ],
     selectedId: "a-low",
   };
-  const best = toggleBestOnly(state);
+  const best = setBest(state, "modes");
   expect(rowsFor(best).map((row) => row.id)).toEqual(["a-max", "b"]);
   expect(best.selectedId).toBe("a-max");
   expect(rowsFor({ ...best, sort: "price", ascending: true }).map((row) => row.id)).toEqual([
@@ -192,169 +204,7 @@ test("bestOnly keeps one mode per model and the selected model", () => {
     "b",
   ]);
   expect(rowsFor({ ...best, ascending: true }).map((row) => row.id)).toEqual(["b", "a-max"]);
-  expect(rowsFor(toggleBestOnly(best))).toHaveLength(3);
-});
-
-const slopRows = (count: number, featured: (i: number) => boolean = () => false): Row[] =>
-  Array.from({ length: count }, (_, i) =>
-    ["low", "max"].map((mode, j) =>
-      model(`s${i}-${mode}`, {
-        model: `Series ${i}`,
-        mode,
-        modeOrder: j ? 60 : 20,
-        featured: featured(i),
-        metrics: { intelligence: 70 - i - (j ? 0 : 9), price: (j ? 4 : 1) + i / 10, time: null },
-      }),
-    ),
-  ).flat();
-const seriesOf = (rows: Row[], state: Partial<BoardState> = {}) =>
-  screenView(props("slop", 140, 36, { state: { rows, view: "chart", ...state } })).chart;
-
-test("Pareto compares every matching mode at raw precision and keeps exact ties", () => {
-  const point = (id: string, price: number | null, intelligence: number | null) =>
-    model(id, { model: id.split("-")[0], metrics: { price, intelligence } });
-  const state: BoardState = {
-    ...demoStates().slop,
-    view: "pareto",
-    bestOnly: true,
-    axis: "time",
-    rows: [
-      point("b-low", 1, 20),
-      point("a-high", 1.0001, 21.001),
-      point("free", 0, 10),
-      point("b-max", 2, 21.001),
-      point("a-low", 1, 21),
-      point("tie", 1, 21),
-      point("unknown", null, 90),
-      point("missing", 0, null),
-    ],
-  };
-  expect(rowsFor(state).map((row) => row.id)).toEqual(["free", "a-low", "tie", "a-high"]);
-  expect(rowsFor({ ...state, filter: "b-" }).map((row) => row.id)).toEqual(["b-low", "b-max"]);
-});
-
-test("Pareto links free and paid points to the matching rows and fits a small terminal", () => {
-  const rows = slopRows(1);
-  rows.unshift(model("free", { mode: "non-reasoning", metrics: { price: 0, intelligence: 55 } }));
-  const options = { state: { rows, view: "pareto" as const, selectedId: "s0-low" } };
-  const output = frame("slop", 80, 24, options);
-  const view = screenView(props("slop", 80, 24, options));
-  expect(output).toContain("Pareto frontier");
-  expect(output).toMatch(/free\s+none\s+\$0\s+55/);
-  for (const [index, mode] of ["none", "low", "max"].entries()) {
-    const hits = view.hits.filter((hit) => hit.action.type === "row" && hit.action.index === index);
-    expect(hits).toHaveLength(2);
-    const [point, item] = hits.map((hit) => hitText(output, hit));
-    expect(point).toContain(index === 1 ? "●" : "•");
-    expect(item).toContain(mode);
-  }
-  const small = frame("slop", 36, 8, options);
-  expect(small).toContain("Pareto");
-  expect(small).toMatch(/Series 0\s+low\s+\$1\s+61/);
-  expect(frame("slop", 80, 24, { state: { view: "pareto", filter: "Apertus" } })).toContain(
-    "No matching row has both cost and intelligence",
-  );
-});
-
-test("small Slopalytics views identify Pareto and distinguish close costs", () => {
-  expect(frame("slop", 36, 8, { state: { view: "chart" } })).toContain("m pareto");
-  const rows = [
-    model("one", { mode: "medium", metrics: { price: 1.01357, intelligence: 57.24 } }),
-    model("two", { mode: "max", metrics: { price: 1.01438, intelligence: 57.26 } }),
-  ];
-  const options = { state: { rows, view: "pareto" as const } };
-  expect(frame("slop", 48, 12, options)).toMatch(/Pareto( frontier)?\s+Mode/);
-  const small = frame("slop", 36, 8, options);
-  expect(small).toContain("$1.0136");
-  expect(small).toContain("$1.0144");
-  expect(small).toContain("m table");
-});
-
-test("the line chart shows the site's default models and adds the selected one", () => {
-  const rows = slopRows(20, (i) => i < 5);
-  expect(seriesOf(rows)?.series.map((item) => item.label)).toEqual(
-    [0, 1, 2, 3, 4].map((i) => `Series ${i}`),
-  );
-  const selected = seriesOf(rows, { selectedId: "s15-low" });
-  expect(selected?.series).toHaveLength(6);
-  expect(selected?.series[selected.selected]).toMatchObject({
-    label: "Series 15",
-    row: { id: "s15-low" },
-  });
-});
-
-test("the line chart never drops a default model for the selected one", () => {
-  const chart = seriesOf(
-    slopRows(20, (i) => i < 13),
-    { selectedId: "s18-low" },
-  );
-  expect(chart?.series).toHaveLength(14);
-  expect(chart?.scope).toBe("site default models");
-  const top = seriesOf(slopRows(20), { selectedId: "s18-low" });
-  expect(top?.series).toHaveLength(13);
-  expect(top?.scope).toBe("top 12 of 20 models + selected");
-});
-
-test("the line chart says when it cannot draw the selected model", () => {
-  const rows = [...slopRows(2), model("free", { model: "Free", metrics: { intelligence: 1 } })];
-  const output = frame("slop", 80, 24, { state: { rows, view: "chart", selectedId: "free" } });
-  expect(output).toContain("Free has no cost / task data");
-  expect(output).toContain("▌Series 0");
-});
-
-test("the line chart falls back to the best models and follows a filter", () => {
-  const rows = slopRows(20);
-  const top = seriesOf(rows, { selectedId: "s18-max" });
-  expect(top?.series.length).toBeLessThan(20);
-  expect(top?.series[0]?.label).toBe("Series 0");
-  expect(top?.series[top.selected]?.label).toBe("Series 18");
-  const filtered = seriesOf(rows, { filter: "s1-" });
-  expect(filtered?.series.map((item) => item.label)).toEqual(["Series 1"]);
-});
-
-test("line chart points follow the effort order and skip missing costs", () => {
-  const [low, max] = slopRows(1);
-  if (!low || !max) throw new Error("missing rows");
-  const none = { ...low, id: "none", mode: "non-reasoning", modeOrder: 0 };
-  const free = { ...low, id: "high", mode: "high", modeOrder: 40, metrics: { intelligence: 1 } };
-  expect(seriesOf([max, none, free, low])?.series[0]?.points.map((point) => point.mode)).toEqual([
-    "low",
-    "max",
-  ]);
-  expect(
-    frame("slop", 80, 24, {
-      state: {
-        rows: [low, max].map((row, i) => ({
-          ...row,
-          metrics: { ...row.metrics, time: 40 + i * 700 },
-        })),
-        view: "chart",
-        axis: "time",
-      },
-    }),
-  ).toMatch(/ 1m +2m +5m +10m/);
-  // No row has a time, so this axis has nothing to draw.
-  expect(
-    frame("slop", 80, 24, { state: { rows: [low, max], view: "chart", axis: "time" } }),
-  ).toContain("No model here has time / task data");
-});
-
-test("a chart label or point selects its model", () => {
-  const options = { state: { rows: slopRows(5), view: "chart" as const } };
-  const output = frame("slop", 100, 30, options);
-  const view = screenView(props("slop", 100, 30, options));
-  for (const [index, series] of (view.chart?.series ?? []).entries()) {
-    const hits = view.hits.filter(
-      (hit) => hit.action.type === "series" && hit.action.index === index,
-    );
-    expect(hits.length).toBeGreaterThan(1);
-    expect(hits.some((hit) => hitText(output, hit).includes(series.label))).toBe(true);
-  }
-});
-
-test("the small line chart names its model and range in the status line", () => {
-  const output = frame("slop", 36, 8, { state: { rows: slopRows(3), view: "chart" } });
-  expect(output.split("\n")[6]).toContain("Series 0  low → max  61 → 70");
+  expect(rowsFor(setBest(best, undefined))).toHaveLength(3);
 });
 
 test("AA uses bars because its price is the same for all modes", () => {
@@ -435,10 +285,10 @@ test("the status line reports the most important message", () => {
 });
 
 test("the m hint names the view it switches to and boards with one view have none", () => {
-  expect(frame("aa", 120, 24)).toContain("m chart");
-  expect(frame("aa", 120, 24, { state: { view: "chart" } })).toContain("m table");
+  expect(frame("aa", 120, 24)).toContain("m bars");
+  expect(frame("aa", 120, 24, { state: { view: "chart" } })).toContain("m scatter");
   for (const id of ["tracker", "hot", "daily", "resets"] as const)
-    expect(frame(id, 160, 24)).not.toMatch(/ m (chart|table)/);
+    expect(frame(id, 160, 24)).not.toMatch(/ m (table|bars|scatter|stack|range)/);
 });
 
 test("a finished empty board, loading and a fetch error show distinct actions", () => {
@@ -476,19 +326,15 @@ test("the wide pane scrolls in place while the list stays visible", () => {
   expect(output).toContain("↑↓ scroll");
 });
 
-test("details scroll hints and full names show only when they add something", () => {
+test("details scroll hints show only when they add something", () => {
   expect(frame("aa", 80, 40, { panel: "details" })).not.toContain("↑↓ scroll");
   expect(frame("aa", 80, 12, { panel: "details" })).toContain("↑↓ scroll");
-  const selectedId = demoStates().slop.rows.find((row) => row.model?.startsWith("Apertus"))?.id;
-  const details = frame("slop", 80, 40, { panel: "details", state: { selectedId } });
-  expect(details).toContain("Apertus");
-  expect(details).not.toContain("Full name");
 });
 
 test("help opens with the keys of the active board", () => {
-  const keys = (id: BoardId) => frame(id, 80, 40, { panel: "help" }).split("Navigation")[0];
+  const keys = (id: TabId) => frame(id, 80, 40, { panel: "help" }).split("Navigation")[0];
   expect(keys("aa")).toContain("Best mode of each model");
-  expect(keys("slop")).toContain("Change the X axis");
+  expect(keys("slop")).toContain("Pin the variant");
   expect(keys("daily")).toContain("next section");
   expect(keys("resets")).toContain("next month");
   expect(keys("tracker")).not.toContain("metric");
@@ -514,6 +360,15 @@ test("mouse parser handles split and combined SGR reports", () => {
 });
 
 test("values that round up to the next unit use that unit", () => {
+  expect(formatValue(999_940_000, "tokens")).toBe("999.9M");
+  expect([0, 0.00004, 0.00481, 0.0123].map((value) => formatValue(value, "money"))).toEqual([
+    "$0.00",
+    "<$0.0001",
+    "$0.0048",
+    "$0.01",
+  ]);
+  expect(formatValue(Date.UTC(2026, 8, 1), "day")).toBe("2026-09-01");
+  expect(formatValue(1_534_800_000, "tokens")).toBe("1.5B");
   expect([999, 999.6, 999_949, 999_999].map((value) => formatValue(value, "tokens"))).toEqual([
     "999",
     "1k",
@@ -526,4 +381,234 @@ test("values that round up to the next unit use that unit", () => {
     "59.9m",
     "1.0h",
   ]);
+});
+
+/** A directory board on screen, with its own rows. */
+function opened(id: BoardId, width: number, height: number, state: Partial<BoardState>) {
+  const states = demoStates();
+  states[id] = { ...initialState(boardById(id) as Board), loading: false, ...state };
+  const view = screenView({ width, height, active: 0, choice: id, states });
+  const text = view.lines.map((line) => line.map((part) => part.text).join(""));
+  return { ...view, text };
+}
+/** Rows that are hard to fit: long names, negative ratings, large amounts and an empty column. */
+function hardRows(id: BoardId, count: number): Row[] {
+  const { columns } = boardById(id) as Board;
+  const name = "An unusually long model name that goes well past sixty characters (preview)";
+  return Array.from({ length: count }, (_, i) =>
+    model(`${i}`, {
+      name: i ? `τ³ ${name} ${i}` : name,
+      provider: "A provider with a long name",
+      ...(i % 2 ? { model: name, mode: "non-reasoning", modeOrder: 0 } : {}),
+      metrics: Object.fromEntries(
+        columns.map((column, at) => [
+          column.key,
+          at === columns.length - 1 && at > 0
+            ? null
+            : column.format === "elo"
+              ? 300 - 40 * i
+              : column.format === "money"
+                ? 123_456.7 / (i + 1)
+                : column.format === "tokens"
+                  ? 1_234_000 * (i + 1)
+                  : i + 0.5,
+        ]),
+      ),
+    }),
+  );
+}
+
+test("every directory board fits every size and keeps its active metric in view", () => {
+  // Boards with the same columns have the same layout.
+  const layouts = new Map(
+    DIRECTORY.slice(1).map((board) => [JSON.stringify([board.columns, board.nameLabel]), board]),
+  );
+  for (const board of layouts.values()) {
+    const rows = hardRows(board.id, 8);
+    for (const width of SIZES)
+      for (const { key, ascending } of board.columns)
+        for (const view of board.views) {
+          const state = { rows, sort: key, ascending: Boolean(ascending), view };
+          const { text, hits } = opened(board.id, width, 24, state);
+          expect(text).toHaveLength(24);
+          expect(text.filter((line) => Bun.stringWidth(line) > width)).toEqual([]);
+          expect(text[BODY_TOP]).toContain(ascending ? "↑" : "↓");
+          expect(text.join("\n")).not.toMatch(/undefined|NaN/);
+          const sorts = hits.filter((hit) => hit.action.type === "sort");
+          expect(sorts.length).toBeGreaterThan(0);
+          for (const hit of sorts) {
+            const column = board.columns.find(
+              (c) => hit.action.type === "sort" && c.key === hit.action.key,
+            );
+            const header = hitText(text.join("\n"), hit).trim().slice(0, 3);
+            expect([column?.short, column?.label].some((label) => label?.startsWith(header))).toBe(
+              true,
+            );
+          }
+        }
+  }
+}, 60_000);
+
+test("a list of 436 rows reaches its last rank", () => {
+  const rows = hardRows("aa/providers", 436);
+  const { text } = opened("aa/providers", 80, 24, { rows, selectedId: "0" });
+  expect(text.join("\n")).toContain("436/436");
+  expect(text.join("\n")).toMatch(/▌436 /);
+});
+
+test("the interval shows only beside its Elo", () => {
+  for (const id of ["aa/aa-briefcase", "aa/text-to-image", "aa/speech-to-speech-elo"] as const) {
+    const rows = hardRows(id, 6);
+    for (let width = 36; width <= 220; width++)
+      // Every other metric takes its place like the last one does.
+      for (const { key, ascending } of boardById(id)?.columns.filter(
+        ({ format }, i, all) => format === "elo" || format === "interval" || i === all.length - 1,
+      ) ?? []) {
+        const state = { rows, sort: key, ascending: Boolean(ascending) };
+        const header = opened(id, width, 24, state).text[BODY_TOP]?.split("│")[0] ?? "";
+        if (header.includes("95%")) expect(header).toMatch(/Elo( ↓)?\s+95%/);
+        if (key === "interval") expect(header).toMatch(/Elo\s+95% ↑/);
+      }
+  }
+}, 60_000);
+
+test("bars of negative ratings start at the lowest value", () => {
+  const rated = (ratings: number[]) =>
+    ratings.map((elo, i) =>
+      model(`m${i}`, { metrics: { elo, interval: 5, samples: 9, listPrice: null } }),
+    );
+  const chart = (rows: Row[]) => opened("aa/text-to-image", 80, 24, { rows, view: "chart" }).text;
+  const cells = (line = "") => line.split("▪").length - 1;
+  const text = chart(rated([200, 0, -200]));
+  const [best = 0, middle = 0, worst] = text.slice(2, 5).map(cells);
+  expect(best).toBeGreaterThan(30);
+  expect(Math.abs(best - 2 * middle)).toBeLessThanOrEqual(1);
+  expect(worst).toBe(0);
+  expect(text[BODY_TOP]).toContain("from -200");
+  expect(text[2]).toContain("200 ±5");
+  // All ratings below zero still differ.
+  const below = chart(rated([-100, -300]));
+  expect(below.slice(2, 4).map(cells)).toEqual([best, 0]);
+  // Without a negative value, the bars start at zero as before.
+  const above = chart(rated([200, 100]));
+  expect(above[BODY_TOP]).not.toContain("from");
+  expect(Math.abs(cells(above[2]) - 2 * cells(above[3]))).toBeLessThanOrEqual(1);
+});
+
+test("details keep long metric labels and large values whole", () => {
+  const id = "aa/artificial-analysis-intelligence-index";
+  const metrics = { intelligence: 50, price: 12_345.6, time: 9, tokens: 1e6 };
+  const rows = [model("a", { metrics })];
+  for (const [width, height] of [
+    [80, 40],
+    [160, 40],
+  ] as const) {
+    const { text } = opened(id, width, height, { rows });
+    const all = text.join("\n");
+    if (width < 116) continue;
+    expect(all).toMatch(/Output tokens \/ task\s+1M/);
+    expect(all).toMatch(/Cost \/ task\s+\$12345\.60/);
+  }
+});
+
+const AGED = "aa/tau3-banking";
+const mode = (id: string, name: string, score: number, extra: Partial<Row> = {}): Row =>
+  model(id, { name, model: name, metrics: { score }, ...extra });
+const aged = [
+  mode("a", "Atlas", 0.9, { mode: "max", modeOrder: 60, deprecated: true }),
+  mode("b", "Bravo", 0.8),
+  mode("c", "Retired", 0.7, { deprecated: true }),
+  mode("d", "Atlas", 0.5, { mode: "low", modeOrder: 20 }),
+];
+const agedState = (state: Partial<BoardState> = {}): BoardState => ({
+  ...initialState(boardById(AGED) as Board),
+  loading: false,
+  rows: aged,
+  ...state,
+});
+const ids = (state: BoardState) => rowsFor(state).map((row) => row.id);
+const chosen = (state: BoardState) => rowsFor(state)[selectedIndex(state)]?.id;
+
+test("deprecated rows stay hidden until x, also from best modes", () => {
+  expect(ids(agedState())).toEqual(["b", "d"]);
+  expect(ids(toggleDeprecated(agedState()))).toEqual(["a", "b", "c", "d"]);
+  const best = setBest(agedState(), "modes");
+  expect(ids(best)).toEqual(["b", "d"]);
+  expect(ids(toggleDeprecated(best))).toEqual(["a", "b", "c"]);
+});
+
+test("the selection survives the deprecated toggle by ID", () => {
+  expect(chosen(toggleDeprecated(agedState()))).toBe("b");
+  const shown = toggleDeprecated(agedState({ selectedId: "d" }));
+  expect(chosen(shown)).toBe("d");
+  // A hidden choice returns when its row shows again.
+  const hidden = toggleDeprecated({ ...shown, selectedId: "c" });
+  expect(chosen(hidden)).not.toBe("c");
+  expect(chosen(toggleDeprecated(hidden))).toBe("c");
+});
+
+test("counts, ranks, bars and details agree on the hidden rows", () => {
+  const view = (state: Partial<BoardState>, width = 140) =>
+    opened(AGED, width, 40, { rows: aged, ...state }).text.join("\n");
+  const hidden = view({});
+  expect(hidden).toContain("1/2 · 2 deprecated hidden");
+  expect(hidden).toContain("x show deprecated");
+  expect(hidden).toMatch(/Score\s+80\.0% {2}#1 \/ 2/);
+  expect(hidden).not.toContain("Retired");
+  expect(view({ selectedId: "d" })).not.toContain("MODES");
+  const shown = view({ showDeprecated: true, selectedId: "d" });
+  expect(shown).toContain("4/4 · deprecated shown");
+  expect(shown).toContain("x hide deprecated");
+  expect(shown).toContain("MODES");
+  expect(shown).not.toContain("Deprecated:");
+  expect(view({ showDeprecated: true, selectedId: "c" })).toContain("Deprecated:");
+  // The longest bar is the best listed row.
+  const bar = (output: string) => (output.match(/Bravo.*/)?.[0].split("▫").length ?? 0) - 1;
+  expect(bar(view({ view: "chart" }, 80))).toBe(0);
+  expect(bar(view({ view: "chart", showDeprecated: true }, 80))).toBeGreaterThan(0);
+  expect(view({ filter: "retired" })).toContain("x shows 1 deprecated row");
+  expect(view({ filter: "retired" })).toContain("x show deprecated");
+});
+
+test("a board whose rows are all deprecated shows them and says so", () => {
+  const rows = aged.map((row) => ({ ...row, deprecated: true }));
+  const { text } = opened(AGED, 140, 24, { rows });
+  expect(text.join("\n")).toContain("1/4 · all deprecated, shown");
+  expect(text.join("\n")).toContain("Retired");
+  expect(text.join("\n")).not.toMatch(/x (show|hide)/);
+  expect(opened(AGED, 36, 8, { rows }).text.join("\n")).toContain("all deprecated");
+});
+
+test("the hidden count shows beside a warning when both fit, and at small heights", () => {
+  const warning = "30 of 116 models: the site's default selection";
+  const status = (width: number, height: number) =>
+    opened(AGED, width, height, { rows: aged, warning }).text.at(-2) ?? "";
+  expect(status(120, 24)).toContain(warning);
+  expect(status(120, 24)).toContain("2 deprecated hidden");
+  expect(status(48, 24)).toContain("30 of 116 models");
+  expect(opened(AGED, 36, 8, { rows: aged }).text.at(-2)).toContain("2 deprecated hidden");
+  // The time of the last load gives way to the count.
+  const updated = Date.UTC(2026, 9, 24, 5, 20);
+  expect(opened(AGED, 36, 8, { rows: aged, updated }).text.at(-2)).toContain("2 deprecated hidden");
+  expect(opened(AGED, 80, 24, { rows: aged, updated }).text.at(-2)).toContain("updated 05:20 UTC");
+  // It also gives way when a warning or a filter and the count need its cells.
+  const noted = opened(AGED, 80, 24, { rows: aged, warning, updated }).text.at(-2);
+  expect(noted).toContain(warning);
+  expect(noted).toContain("2 deprecated hidden");
+  const filter = "a".repeat(8);
+  const named = aged.map((row) => ({ ...row, name: `${row.name} ${filter}` }));
+  const filtered = opened(AGED, 60, 24, { rows: named, filter, updated }).text.at(-2);
+  expect(filtered).toContain(`filter: ${filter}`);
+  expect(filtered).toContain("2 deprecated hidden");
+});
+
+test("help lists x only for a board with deprecated rows", () => {
+  const help = (rows: Row[]) => {
+    const states = demoStates();
+    states[AGED] = agedState({ rows });
+    const props = { width: 100, height: 80, active: 0, choice: AGED, states } as const;
+    return renderToString(<Screen {...props} panel="help" />, { columns: 100 });
+  };
+  expect(help(aged)).toContain("Show / hide deprecated models");
+  expect(help(aged.map((row) => ({ ...row, deprecated: false })))).not.toContain("deprecated");
 });

@@ -1,8 +1,11 @@
 import { expect, setDefaultTimeout, test } from "bun:test";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { stripVTControlCharacters } from "node:util";
+import { sourceUrl } from "../../src/data/aa.ts";
+import { boardById, DIRECTORY } from "../../src/directory.ts";
+import { BOARDS, type Board } from "../../src/model.ts";
 import { resolveInk, type Theme, type Tone } from "../../src/tui/theme.ts";
 
 function cli(...args: string[]) {
@@ -341,4 +344,111 @@ test("CLI documents and validates the theme option", () => {
     output: "",
     error: "lmboard: --theme must be dark or light; see --help\n",
   });
+});
+
+test("--view picks the view of a snapshot", () => {
+  const shot = (...args: string[]) => cli("--demo", "--snapshot", "--width", "100", ...args);
+  const bars = shot("--view", "bars");
+  expect(bars.code).toBe(0);
+  expect(bars.output).toContain("higher is better");
+  expect(shot("--view", "scatter").output).toContain("a X ‹");
+  expect(shot("--view", "table").output).toContain("Intel ↓");
+});
+
+test("--view names the views of the board when it lacks the one asked for", () => {
+  const shot = (...args: string[]) => cli("--demo", "--snapshot", ...args);
+  const missing = shot("--view", "pie");
+  expect([missing.code, missing.output]).toEqual([1, ""]);
+  expect(missing.error).toContain("lmboard: aa has no pie view; available: table, bars");
+  expect(shot("--board", "tracker", "--view", "bars").error).toBe(
+    "lmboard: tracker has no bars view; available: table\n",
+  );
+  expect(shot("--board", "slop", "--view", "bars").error).toContain("--link opens its charts");
+  expect(cli("--demo", "--view", "bars").error).toContain("--view needs --snapshot");
+  expect(cli("--help").output).toContain("--view <name>");
+});
+
+test("--list-boards prints every tab and directory board once, without a terminal", () => {
+  const { code, output, error } = cli("--list-boards");
+  expect({ code, error }).toEqual({ code: 0, error: "" });
+  const rows = output
+    .trimEnd()
+    .split("\n")
+    .map((line) => line.split("\t"));
+  // The first directory board is the AA tab.
+  expect(rows).toHaveLength(BOARDS.length + DIRECTORY.length - 1);
+  expect(new Set(rows.map(([id]) => id)).size).toBe(rows.length);
+  expect(rows.filter((row) => row.length !== 3)).toEqual([]);
+  expect(rows).toContainEqual(["aa", "Models", "AA"]);
+  expect(rows).toContainEqual(["slop", "", "Slopalytics"]);
+  expect(rows).toContainEqual(["aa/tau3-banking", "Older evaluations", "τ³-Banking"]);
+  expect(cli("--help").output).toContain("--list-boards");
+  expect(cli("--help").output).toContain("aa/<slug>");
+});
+
+test("--board opens a directory board, and an unknown ID gets close ones", () => {
+  const size = ["--width", "80", "--height", "24"];
+  const snapshot = cli("--demo", "--snapshot", "--board", "aa/tau3-banking", ...size);
+  expect(snapshot.code).toBe(0);
+  expect(snapshot.output).toContain("AA › τ³-Banking");
+  expect(cli("--board", "aa/tau3-banking").error).toContain("interactive terminal required");
+  const near = cli("--board", "aa/frontiercode-2");
+  expect(near).toMatchObject({ code: 1, output: "" });
+  expect(near.error).toContain("unknown board aa/frontiercode-2; did you mean aa/frontiercode-2-0");
+  expect(near.error.match(/aa\//g)?.length).toBeLessThanOrEqual(4);
+  expect(cli("--board", "aa/tau").error).toContain("aa/tau2-bench, aa/tau3-banking");
+  expect(cli("--board", "aa/scicod").error).toContain("did you mean aa/scicode");
+  const far = cli("--board", "aa/qqqqqqqqqqqqqqqqqqqq");
+  expect(far.error).toContain("--list-boards");
+  expect(far.error).not.toContain("did you mean");
+});
+
+test("a live snapshot of a directory board requests only that board", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "lmboard-board-test-"));
+  try {
+    const log = join(directory, "requests");
+    const preload = join(directory, "fetch.ts");
+    await Bun.write(
+      preload,
+      `import { appendFileSync } from "node:fs";
+const real = globalThis.fetch;
+globalThis.fetch = Object.assign(
+  async (input, init) => {
+    // Ink's layout engine loads its WASM with fetch.
+    if (String(input).startsWith("data:")) return real(input, init);
+    appendFileSync(${JSON.stringify(log)}, input + "\\n");
+    return new Response("blocked test request", { status: 403 });
+  },
+  { preconnect() {} },
+);
+`,
+    );
+    // The dead proxy keeps the test offline even if the preload does not apply.
+    const proxy = "http://127.0.0.1:9";
+    const result = Bun.spawnSync(
+      [
+        process.execPath,
+        "run",
+        "--preload",
+        preload,
+        "src/cli.tsx",
+        "--board",
+        "aa/tau3-banking",
+        "--snapshot",
+      ],
+      {
+        stdin: "ignore",
+        stdout: "pipe",
+        stderr: "pipe",
+        env: { ...process.env, HTTP_PROXY: proxy, HTTPS_PROXY: proxy, XDG_CACHE_HOME: directory },
+      },
+    );
+    expect(result.stderr.toString()).toContain("HTTP 403");
+    expect(result.exitCode).toBe(1);
+    expect((await readFile(log, "utf8")).trim().split("\n")).toEqual([
+      sourceUrl(boardById("aa/tau3-banking") as Board),
+    ]);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
 });

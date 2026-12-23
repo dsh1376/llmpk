@@ -1,8 +1,9 @@
-import { type Board, type Column, formatValue, type Row } from "../model.ts";
+import { type Board, type Column, formatValue, metricOf, type Row, type Trait } from "../model.ts";
 import { statusLabel, statusTone } from "./calendar.ts";
+import { TRAITS } from "./facets.ts";
 import { helpSections } from "./help.ts";
-import { fit, modeLabel, widthOf, wrap, wrapUrl } from "./layout.ts";
-import { type BoardState, metricRank, sameModel } from "./state.ts";
+import { ellipsis, fit, modeLabel, widthOf, wrap, wrapUrl } from "./layout.ts";
+import { type BoardState, metricRank, poolRows, sameModel } from "./state.ts";
 import { cell, type Line, type Part, swatch } from "./text.ts";
 
 type Style = Omit<Part, "text">;
@@ -35,24 +36,40 @@ const link = (url: string | undefined, width: number): Line[] =>
       ])
     : [];
 
-/** Values with their position among the rows of the board that have one. */
+/**
+ * Values of the table columns, and of the active metric when the table has none, with their
+ * position among the rows of the board that have one.
+ */
 function metricLines(board: Board, state: BoardState, row: Row, width: number): Line[] {
-  const labels = board.columns.map((column) => column.detail ?? column.label);
-  const labelWidth = Math.min(17, Math.max(...labels.map(widthOf)) + 2);
-  return board.columns.map((column, i) => {
+  const rows = poolRows(state);
+  const active = board.extra?.find((column) => column.key === state.sort);
+  const columns = active ? [...board.columns, active] : board.columns;
+  const labels = columns.map((column) => column.detail ?? column.label);
+  const values = columns.map((column) => formatValue(row.metrics[column.key], column.format));
+  const valueWidth = Math.max(8, ...values.map(widthOf));
+  // Labels take 17 cells, or more when the line also has room for the value and its rank.
+  const labelWidth = Math.min(
+    Math.max(17, width - valueWidth - 12),
+    Math.max(...labels.map(widthOf)) + 2,
+  );
+  return columns.map((column, i) => {
     const active = column.key === state.sort;
     const value = row.metrics[column.key];
-    const rank = metricRank(state.rows, row, column);
+    // A narrow interval does not make a model better, so it has no rank. Neither does a
+    // metric without a better end.
+    const ranked = column.format !== "interval" && column.ascending !== undefined;
+    const rank = ranked ? metricRank(rows, row, column) : undefined;
     const position = rank ? `#${rank[0]} / ${rank[1]}` : "";
+    const fits = labelWidth + valueWidth + 2 + position.length <= width;
     return [
-      { text: fit(labels[i] ?? "", labelWidth), color: "muted" },
+      { text: fit(ellipsis(labels[i] ?? "", labelWidth - 1), labelWidth), color: "muted" },
       cell(
-        formatValue(value, column.format),
-        8,
+        values[i] ?? "-",
+        valueWidth,
         { color: value == null ? "muted" : active ? "strong" : "text", bold: active },
         true,
       ),
-      { text: labelWidth + 10 + position.length <= width ? `  ${position}` : "", color: "muted" },
+      { text: fits ? `  ${position}` : "", color: "muted" },
     ];
   });
 }
@@ -98,6 +115,92 @@ function modeLines(board: Board, state: BoardState, row: Row, width: number): Li
   ];
 }
 
+/** Parts of each total of the row, with their share of it. Values of columns show above. */
+function stackSections(board: Board, row: Row, width: number): [string[], Line[][]] {
+  const shown: string[] = [];
+  const sections = (board.stacks ?? []).flatMap((group): Line[][] => {
+    const parts = group.parts.flatMap(({ key, label }) => {
+      const value = row.metrics[key];
+      const column = metricOf(board, key);
+      return value == null || !column ? [] : [{ key, label, value, column }];
+    });
+    if (!parts.length) return [];
+    const isColumn = (key: string) => board.columns.some((column) => column.key === key);
+    const total = group.total ? row.metrics[group.total] : undefined;
+    const whole = total ?? parts.reduce((sum, part) => sum + part.value, 0);
+    const format = metricOf(board, group.total ?? "")?.format;
+    const head =
+      group.total && total != null && format && !isColumn(group.total)
+        ? formatValue(total, format)
+        : "";
+    if (head && group.total) shown.push(group.total);
+    const values = parts.map((part) =>
+      isColumn(part.key) ? "" : formatValue(part.value, part.column.format),
+    );
+    const valueWidth = Math.max(0, ...values.map(widthOf), widthOf(head));
+    const labelWidth = Math.min(
+      Math.max(...parts.map((part) => widthOf(part.label))) + 2,
+      width - valueWidth - 6,
+    );
+    const title = cell(group.label.toUpperCase(), head ? width - widthOf(head) - 1 : width, {
+      color: "muted",
+      bold: true,
+    });
+    return [
+      [
+        head ? [title, { text: ` ${head}`, color: "text" }] : [title],
+        ...parts.map((part, i): Line => {
+          shown.push(part.key);
+          const share = whole ? `${Math.round((part.value / whole) * 100)}%` : "-";
+          return [
+            cell(part.label, labelWidth, { color: "muted" }),
+            cell(values[i] ?? "", valueWidth, { color: "text" }, true),
+            cell(share, 6, { color: "muted" }, true),
+          ];
+        }),
+      ],
+    ];
+  });
+  return [shown, sections];
+}
+/** Median, quartiles and ends of each repeated measurement of the row. */
+function spreadPairs(board: Board, row: Row): [string[], [string, string][]] {
+  const shown: string[] = [];
+  const items = (board.ranges ?? []).flatMap((range): [string, string][] => {
+    const format = metricOf(board, range.keys[2])?.format;
+    const values = range.keys.map((key) => row.metrics[key]);
+    if (!format || values.some((value) => value == null)) return [];
+    shown.push(...range.keys);
+    const [low, q1, median, q3, high] = values.map((value) => formatValue(value, format));
+    return [[range.label, `${median} (${q1}–${q3}), ${low}–${high}`]];
+  });
+  return [shown, items];
+}
+/** Sections of the metrics that the table does not show, and of the traits. */
+function extraSections(board: Board, state: BoardState, row: Row, width: number) {
+  const [parts, stacks] = stackSections(board, row, width);
+  const [spread, ranges] = spreadPairs(board, row);
+  const shown = new Set([...parts, ...spread, state.sort]);
+  const more = (board.extra ?? []).flatMap((column): [string, string][] => {
+    const value = row.metrics[column.key];
+    if (value == null || shown.has(column.key)) return [];
+    if ((column.short ?? column.label) in row.fields) return [];
+    return [[column.detail ?? column.label, formatValue(value, column.format)]];
+  });
+  const titled = (name: string, items: [string, string][]) =>
+    items.length ? [heading(name), ...pairs(items, width)] : [];
+  return [...stacks, titled("Spread", ranges), titled("More metrics", more)];
+}
+/** Traits that the other sections do not say. */
+function traitSection(row: Row, width: number): Line[] {
+  const items = (Object.keys(TRAITS) as Trait[]).flatMap((trait): [string, string][] => {
+    const value = row.traits?.[trait]?.join(", ");
+    if (!value || TRAITS[trait] in row.fields) return [];
+    return trait === "creator" && value === row.provider ? [] : [[TRAITS[trait], value]];
+  });
+  return items.length ? [heading("Traits"), ...pairs(items, width)] : [];
+}
+
 /** Join sections with one empty line between them. */
 const stack = (...sections: Line[][]): Line[] =>
   sections.filter((lines) => lines.length).flatMap((lines, i) => (i ? [[], ...lines] : lines));
@@ -112,17 +215,20 @@ function rankingDetails(board: Board, state: BoardState, row: Row, width: number
   const shown = row.mode ? `${row.model} [${row.mode}]` : (row.model ?? row.name);
   const modes = modeLines(board, state, row, width);
   const metrics = [heading("Metrics"), ...metricLines(board, state, row, width)];
+  const mark = state.marked?.includes(row.id) ? "◆ marked" : "";
   const facts: Line[] = wrap(
-    join(row.provider, modeLabel(row.mode), Released),
+    join(row.provider, modeLabel(row.mode), Released, mark),
     width - (row.color ? 2 : 0),
   ).map((text, i) => [
     ...(row.color ? [{ text: i ? "  " : "▪ ", color: swatch(row) }] : []),
     { text, color: "muted" as const },
   ]);
+  const superseded = row.deprecated
+    ? styled(wrap("Deprecated: the source marks it as superseded", width), { color: "warn" })
+    : [];
   return stack(
-    [...title(row.model ?? row.name, width), ...facts],
-    // The line chart is about the modes, so they come first there.
-    ...(state.view === "chart" && board.chart?.kind === "lines" ? [modes, metrics] : [metrics]),
+    [...title(row.model ?? row.name, width), ...facts, ...superseded],
+    metrics,
     prices.length
       ? [
           heading("Price / M tokens"),
@@ -132,11 +238,13 @@ function rankingDetails(board: Board, state: BoardState, row: Row, width: number
           ),
         ]
       : [],
-    ...(state.view === "chart" && board.chart?.kind === "lines" ? [] : [modes]),
+    modes,
+    ...extraSections(board, state, row, width),
     pairs(
       [shown, row.model].includes(row.name) ? others : [...others, ["Full name", row.name]],
       width,
     ),
+    traitSection(row, width),
     link(row.url, width),
   );
 }
@@ -197,10 +305,10 @@ export function detailLines(board: Board, state: BoardState, row: Row, width: nu
   return board.layout === "feed" ? feedDetails(board, row, width) : eventDetails(row, width);
 }
 
-export function helpLines(board: Board, width: number): Line[] {
+export function helpLines(board: Board, width: number, state: BoardState): Line[] {
   const keyWidth = 15;
   return stack(
-    ...helpSections(board).map((section) => [
+    ...helpSections(board, state).map((section) => [
       ...title(section.title, width),
       ...(section.keys ?? []).flatMap(([key, action]): Line[] =>
         width - keyWidth < 16
