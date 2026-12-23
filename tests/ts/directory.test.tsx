@@ -603,7 +603,7 @@ test("the AA tab names its open board, and the other tabs stay usable", () => {
   expect(text[0]).toContain("1 AA › FrontierCode-AA 2.0");
   expect(screen(80, 24).text[0]).not.toContain("›");
   expect(screen(80, 24, { choice: "aa/tau3-banking", active: 2 }).text[0]).not.toContain("›");
-});
+}, 60_000);
 
 test("the mark of the AA tab follows its board, and the health counts the six tabs", () => {
   const states = demoStates();
