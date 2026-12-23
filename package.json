@@ -1,6 +1,6 @@
 {
   "name": "lmboard",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "LLM leaderboards and AI news in your terminal",
   "type": "module",
   "license": "MIT",
