@@ -1,8 +1,8 @@
 // The chart of a metric over the last days, with one line for each row.
 import { type Board, formatValue, metricOf, type Row } from "../model.ts";
 import { type BoardChart, notice } from "./boardcharts.ts";
-import { clean } from "./layout.ts";
-import { type PlotLine, scatterView } from "./scatter.ts";
+import { clean, modeLabel, NARROW, widthOf } from "./layout.ts";
+import { LABEL_SHARE, type PlotLine, scatterView } from "./scatter.ts";
 import { type BoardState, rowsFor, selectedIndex } from "./state.ts";
 import { type Hit, swatch } from "./text.ts";
 import { axisTicks } from "./ticks.ts";
@@ -18,6 +18,24 @@ function drawnRows(state: BoardState, rows: Row[], selected: Row): Row[] {
   const marked = known.filter((row) => state.marked?.includes(row.id));
   const shown = new Set(marked.length ? marked : known.slice(0, LEADING));
   return known.filter((row) => shown.has(row) || row === selected);
+}
+
+/**
+ * The model and its mode, or the whole name where two rows would read the same. The newest value
+ * comes first when every name still fits beside the plot.
+ */
+function lineNames(rows: Row[], values: string[], width: number): Map<Row, string> {
+  const short = rows.map((row) => {
+    const mode = modeLabel(row.mode, width < NARROW);
+    return `${clean(row.model ?? row.name)}${mode && ` ${mode}`}`;
+  });
+  const names = short.map((name, i) =>
+    short.indexOf(name) === short.lastIndexOf(name) ? name : clean(rows[i]?.name ?? ""),
+  );
+  const valued = names.map((name, i) => `${values[i]} ${name}`);
+  // The column also has a mark before each name.
+  const fits = valued.every((name) => widthOf(name) + 2 <= Math.floor(width * LABEL_SHARE));
+  return new Map(rows.map((row, i) => [row, (fits ? valued : names)[i] ?? ""]));
 }
 
 /**
@@ -60,6 +78,11 @@ export function historyChart(
   // One day alone stands in the middle.
   const [from, to] = first < last ? [first, last] : [first - DAY, last + DAY];
 
+  const names = lineNames(
+    drawn,
+    drawn.map((row) => value(samplesOf(state, row.id).at(-1)?.value ?? 0)),
+    width,
+  );
   const lines = drawn.map((row): PlotLine => {
     const samples = samplesOf(state, row.id);
     const chosen = row === selected;
@@ -67,7 +90,7 @@ export function historyChart(
     const at = chosen ? openDay(state, samples) : samples.length - 1;
     return {
       family: row.id,
-      name: clean(row.name),
+      name: names.get(row) ?? "",
       color: swatch(row) ?? "text",
       deprecated: Boolean(row.deprecated),
       points: samples.map((sample, i) => ({
@@ -110,6 +133,7 @@ export function historyChart(
       cursor: open && selected.id,
       marked: new Set(state.marked),
       bare: true,
+      quiet: true,
       note: [count, state.history.note].filter(Boolean).join(", ") || undefined,
     },
     width,

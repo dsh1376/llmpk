@@ -762,6 +762,79 @@ describe("labels", () => {
   });
 });
 
+describe("names beside the lines", () => {
+  /** Colored cells of the plot that are a point, not a name. */
+  const marks = (block: Block, right: number) =>
+    where(
+      block,
+      (cell) => /[•●▲■○△□▼×*▽]/.test(cell.char) && typeof cell.color === "object",
+    ).filter(({ x }) => x < right);
+  const besideHits = (block: Block) =>
+    block.hits.filter((hit) => hit.action.type === "point" && hit.width > 3);
+
+  test("each stands nearest to a point of its own line, and the column stays", () => {
+    const block = scatterView({ ...scatter(three), names: "both" }, 100, 24);
+    const column = Math.min(
+      ...block.hits.flatMap((h) => (h.action.type === "family" ? [h.x] : [])),
+    );
+    const found = besideHits(block).map((hit) => {
+      const cells = cellsOf(block.lines[hit.y] ?? []).slice(hit.x, hit.x + hit.width);
+      const gap = (x: number) => Math.max(0, hit.x - x, x - (hit.x + hit.width - 1));
+      const nearest = marks(block, column).toSorted(
+        (a, b) => gap(a.x) + 2 * Math.abs(a.y - hit.y) - gap(b.x) - 2 * Math.abs(b.y - hit.y),
+      )[0];
+      expect(nearest?.cell.color).toBe(cells[0]?.color as Shade);
+      return cells.map((cell) => cell.char).join("");
+    });
+    expect(found.toSorted()).toEqual(["Alpha", "Beta", "Gamma"]);
+    for (const name of found) expect(textOf(block).join("\n").split(name)).toHaveLength(3);
+  });
+
+  test("cover no point, at any size", () => {
+    for (const [width, height] of [
+      [58, 10],
+      [80, 20],
+      [140, 40],
+    ] as const) {
+      const plain = scatterView(scatter(crowd(12)), width, height);
+      const named = scatterView({ ...scatter(crowd(12)), names: "both" }, width, height);
+      expect(points(named)).toEqual(points(plain));
+      expectBounds(named, width, height);
+    }
+  });
+
+  test("go with the labels", () => {
+    const block = scatterView({ ...scatter(three, { labels: false }), names: "both" }, 100, 24);
+    expect(besideHits(block)).toEqual([]);
+  });
+});
+
+describe("a quiet plot", () => {
+  const model = scatter([alpha, { ...beta, opacity: 0.1, labelOpacity: 0 }, gamma], {
+    cursor: "Alpha-1",
+    frontier: [
+      { x: 0.1, y: 22 },
+      { x: 10, y: 62 },
+    ],
+  });
+  test("keeps the values of the cursor at both axes, without lines across the plot", () => {
+    const loud = textOf(scatterView(model, 80, 20)).join("\n");
+    const quiet = textOf(scatterView({ ...model, quiet: true }, 80, 20)).join("\n");
+    expect(loud).toMatch(/[╌╎]/);
+    expect(quiet).not.toMatch(/[╌╎─│]/);
+    expect(quiet).toContain("✚");
+    expect(tickRow(scatterView({ ...model, quiet: true }, 80, 20))).toContain("$1");
+  });
+
+  test("has no line, name or shape for an item without a label", () => {
+    const block = scatterView({ ...model, names: "beside", quiet: true }, 80, 20);
+    expect(textOf(block).join("")).not.toContain("Beta");
+    expect(where(block, (c) => isBraille(c.char) && c.color === "rule")).toEqual([]);
+    const gray = where(block, (c) => c.color === "muted" && !/[\d$. ]/.test(c.char));
+    expect(gray.map(({ cell }) => cell.char)).toEqual(beta.points.map(() => "•"));
+  });
+});
+
 describe("clicks", () => {
   test("a label toggles its family over the whole column", () => {
     const block = scatterView(scatter(three), 80, 20);

@@ -192,9 +192,11 @@ test("the active metric shows in the table and the bars, also an extra one", () 
 test("bars scale to the rows that the trait filters leave", () => {
   const bars = (state: BoardState) =>
     screen(80, 24, { ...state, view: "chart" }).text.find((line) => line.includes("Bravo")) ?? "";
+  const cells = (line: string) => line.match(/█/g)?.length ?? 0;
   // Without the filters, Atlas with 60 is the longest bar.
-  expect(bars(labState())).toContain("▫");
-  expect(bars(labState({ traits: { weights: ["Open"] } }))).not.toContain("▫");
+  expect(cells(bars(labState({ traits: { weights: ["Open"] } })))).toBeGreaterThan(
+    cells(bars(labState())) + 3,
+  );
 });
 
 test("chart status shows, and a wide list keeps the table beside it", () => {
@@ -372,7 +374,7 @@ test("bars of a metric without a better end say no direction, and days start at 
     expect(days.join("\n")).not.toContain("00:00");
     const filled = days
       .slice(1, 6)
-      .map((line) => [...line.slice(8)].filter((c) => c === "▪").length);
+      .map((line) => [...line.slice(8)].filter((c) => c === "█").length);
     expect(filled).toEqual(filled.toSorted((a, b) => b - a));
     expect(new Set(filled).size).toBe(5);
     expect(filled.at(-1)).toBe(0);

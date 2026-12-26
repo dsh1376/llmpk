@@ -17,7 +17,7 @@ import {
   initialStates,
   stateOf,
 } from "./tui/state.ts";
-import { availableViews, loadsHistory, VIEW_NAMES } from "./tui/views.ts";
+import { availableViews, loadsHistory, openView, VIEW_NAMES } from "./tui/views.ts";
 
 const HELP = `lmboard ${VERSION} · LLM leaderboards in your terminal
 
@@ -49,7 +49,7 @@ function withView(board: Board, state: BoardState, name: string): BoardState {
   if (state.error) return state;
   const views = availableViews(board, state);
   const view = views.find((item) => VIEW_NAMES[item] === name);
-  if (view) return { ...state, view };
+  if (view) return openView(board, state, view);
   const names = views.map((item) => VIEW_NAMES[item]).join(", ");
   throw new Error(`${board.id} has no ${name} view; available: ${names}`);
 }

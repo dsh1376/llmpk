@@ -22,7 +22,7 @@ const DOTS: Record<Exclude<State, "plain">, string> = { cursor: "✚", pinned: "
 const DIM = 0.4;
 const NAME_MAX = 20;
 /** Narrowest tracks that still separate the efforts, beside value columns or a range. */
-const COLUMN_TRACK = 16;
+const COLUMN_TRACK = 40;
 const RANGE_TRACK = 12;
 
 type Target = Omit<Hit, "y">;
@@ -49,8 +49,6 @@ interface ModelLayout {
   range: boolean;
   value: number;
   track: number;
-  /** Cells kept free after the last position for a two-letter effort. */
-  reserve: number;
 }
 interface Tag {
   text: string;
@@ -79,7 +77,7 @@ const extreme = (bars: Bar[], sign: 1 | -1) =>
 function rangeText({ bars }: BarGroup): string {
   const low = extreme(bars, -1);
   const high = extreme(bars, 1);
-  return low === high ? clean(high.text) : `${clean(low.text)}–${clean(high.text)}`;
+  return low === high ? clean(high.text) : `${clean(low.text)} → ${clean(high.text)}`;
 }
 const pickedText = (bar: Bar) => `${MARKS.cursor}${clean(bar.short)} ${clean(bar.text)}`;
 
@@ -134,47 +132,47 @@ function barRow(
 }
 
 /** Cells from the start of a track. The site ends this axis at the largest value. */
-const position = (model: BarModel, value: number, { track, reserve }: ModelLayout) =>
+const position = (model: BarModel, value: number, { track }: ModelLayout) =>
   Math.round(
-    Math.max(0, Math.min(1, model.max > 0 ? value / model.max : 0)) *
-      Math.max(0, track - 1 - reserve),
+    Math.max(0, Math.min(1, model.max > 0 ? value / model.max : 0)) * Math.max(0, track - 1),
   );
 
-/** A line from the lowest to the highest effort with one mark per effort. */
+/**
+ * A bar to the lowest value of a model and a lighter one on to the highest, with the cursor and
+ * the pin at their values. A click selects the effort with the nearest value.
+ */
 function trackCells(model: BarModel, group: BarGroup, layout: ModelLayout) {
-  const cells: Part[] = Array.from({ length: layout.track }, () => ({ text: " " }));
+  if (layout.track < 1) return { line: [], hits: [] };
   const at = (bar: Bar) => position(model, bar.value, layout);
-  const high = Math.min(at(extreme(group.bars, 1)), layout.track - 1);
-  for (let x = at(extreme(group.bars, -1)); x <= high; x += 1)
-    cells[x] = { text: "─", color: "rule" };
-  // The cursor, the pin, then the higher effort keep a shared cell. No mark shows in part.
-  const rank = { plain: 0, pinned: 1, cursor: 2 };
-  const order = group.bars
-    .map((bar, i) => ({ bar, i, state: stateOf(model, bar) }))
-    .sort((a, b) => rank[b.state] - rank[a.state] || b.i - a.i);
-  const taken = new Set<number>();
-  const marks: { bar: Bar; x: number; size: number }[] = [];
-  for (const { bar, state } of order) {
-    const glyph = state === "plain" ? clean(bar.short) : DOTS[state];
-    const size = Math.max(1, widthOf(glyph));
-    const x = Math.max(0, Math.min(at(bar), layout.track - size));
-    const span = Array.from({ length: size }, (_, i) => x + i);
-    if (size > layout.track || span.some((cell) => taken.has(cell))) continue;
-    for (const cell of span) {
-      taken.add(cell);
-      cells[cell] = { text: "" };
-    }
-    const color: Ink = bar.opacity < DIM ? "muted" : group.color;
-    cells[x] = { text: glyph, color, ...(state === "plain" ? {} : { bold: true }) };
-    marks.push({ bar, x, size });
+  const color: Ink = group.bars.every((bar) => bar.opacity < DIM) ? "muted" : group.color;
+  const low = at(extreme(group.bars, -1));
+  const high = at(extreme(group.bars, 1));
+  const cells = Array.from(
+    { length: high + 1 },
+    (_, x): Part => ({ text: x <= low ? "█" : "▒", color }),
+  );
+  for (const mark of ["pinned", "cursor"] as const) {
+    const bar = group.bars.find((item) => stateOf(model, item) === mark);
+    if (bar) cells[at(bar)] = { text: DOTS[mark], color, bold: true };
   }
-  // A mark takes one free cell on each side. The first marks come last, so they win.
-  const hits = marks.toReversed().map(({ bar, x, size }): Target => {
-    const from = x > 0 && !taken.has(x - 1) ? x - 1 : x;
-    const to = x + size < layout.track && !taken.has(x + size) ? x + size + 1 : x + size;
+  const line: Line = [];
+  for (const cell of cells) {
+    const last = line.at(-1);
+    if (last && last.text[0] === cell.text) last.text += cell.text;
+    else line.push(cell);
+  }
+  // Efforts of one cell belong to the highest of them.
+  const stops = [...new Map(group.bars.map((bar) => [at(bar), bar])).entries()].sort(
+    (a, b) => a[0] - b[0],
+  );
+  const hits = stops.map(([x, bar], i): Target => {
+    const before = stops[i - 1]?.[0];
+    const after = stops[i + 1]?.[0];
+    const from = before === undefined ? 0 : Math.floor((before + x) / 2) + 1;
+    const to = after === undefined ? high + 1 : Math.floor((x + after) / 2) + 1;
     return { x: from, width: to - from, action: { type: "point", id: bar.id } };
   });
-  return { line: cells.filter((part) => part.text), hits };
+  return { line, hits };
 }
 
 function modelRow(model: BarModel, group: BarGroup, label: string, layout: ModelLayout): Row {
@@ -274,7 +272,6 @@ function barAxis(model: BarModel, { width, name, effort, span }: BarLayout, left
 /** Value columns when they leave a track, else the range, else the largest value. */
 function modelLayout(model: BarModel, width: number, name: number): ModelLayout {
   const bars = model.groups.flatMap((group) => group.bars);
-  const reserve = Math.max(0, widest(bars.map((bar) => bar.short)) - 1);
   const efforts = [...new Map(bars.map((bar) => [bar.effort, bar])).values()].sort(
     (a, b) => a.strength - b.strength,
   );
@@ -293,7 +290,6 @@ function modelLayout(model: BarModel, width: number, name: number): ModelLayout 
       range: false,
       value: column,
       track: columnTrack,
-      reserve,
     };
   const picked = widest(bars.map(pickedText));
   const range = Math.max(picked, widest(model.groups.map(rangeText))) + 1;
@@ -306,17 +302,20 @@ function modelLayout(model: BarModel, width: number, name: number): ModelLayout 
       range: true,
       value: range,
       track: rangeTrack,
-      reserve,
     };
   const value = picked + 1;
   const track = Math.max(0, width - 1 - name - value - 1);
-  return { width, name, efforts: undefined, range: false, value, track, reserve };
+  return { width, name, efforts: undefined, range: false, value, track };
 }
 function modelHeader(model: BarModel, layout: ModelLayout): Line {
   const { width, name, efforts, value, track } = layout;
   const columns = efforts ? efforts.length * value : value;
   const start = 1 + name + columns + 1;
-  const unit = unitPart(model.unit, efforts ? name : width);
+  const keyed = `${model.unit}, low → high`;
+  const unit = unitPart(
+    layout.range && widthOf(keyed) < start ? keyed : model.unit,
+    efforts ? name : width,
+  );
   const left: Line = [unit];
   if (efforts) {
     left.push({ text: " ".repeat(Math.max(0, 1 + name - widthOf(unit.text))) });
@@ -332,7 +331,7 @@ function modelHeader(model: BarModel, layout: ModelLayout): Line {
       const center = start + position(model, tick.value, layout);
       return { text, x: center - Math.floor(widthOf(text) / 2), priority: i };
     });
-  const last = start + position(model, model.max, layout) + layout.reserve + 1;
+  const last = start + position(model, model.max, layout) + 1;
   tags.push({ text: end, x: last - widthOf(end), priority: -1 });
   const from = Math.max(start, lineWidth(left) + (efforts ? 0 : 1));
   return axisLine(left, tags, from, Math.min(width, start + track));

@@ -1,4 +1,4 @@
-import { BOARDS, type Board, type MetricFormat } from "../model.ts";
+import { BOARDS, type Board, type MetricFormat, type View } from "../model.ts";
 import { MARK_LIMIT } from "./compare.ts";
 import { facetsOf } from "./facets.ts";
 import { type BoardState, bestSteps, canToggleDeprecated, listedRows } from "./state.ts";
@@ -66,9 +66,22 @@ function chartKeys(board: Board, state: BoardState): [string, string][] {
   if (views.length > 1) keys.push(["e", "Save the chart as an SVG image in the working directory"]);
   return keys;
 }
-const HISTORY_NOTES = [
-  "History: the selected row, with the marked rows or else the first 8. Its scale fits them.",
+const VIEW_NOTES: [View, string][] = [
+  [
+    "scatter",
+    "Scatter: names for the Pareto line, the 6 best and both ends of X, where they have a clear place. Select or mark a gray point to see its name.",
+  ],
+  ["stack", "Stack: each part as a share of the total, which is at the right."],
+  ["range", "Range: opens in the order of its median. s changes the order."],
+  [
+    "history",
+    "History: the selected row, with the marked rows or else the first 8. Its scale fits them.",
+  ],
 ];
+function viewNotes(board: Board, state: BoardState): string[] {
+  const views = availableViews(board, state);
+  return VIEW_NOTES.flatMap(([view, note]) => (views.includes(view) ? [note] : []));
+}
 const COMPARISON: HelpSection = {
   title: "Marks and comparison",
   keys: [
@@ -171,6 +184,7 @@ const EXPLORER: HelpSection[] = [
     ],
     notes: [
       "✚ or ▌ is the selected variant, ◆ the pinned one.",
+      "A bar of one model is solid up to its lowest value and lighter up to its highest.",
       "In the model list, P marks a model on the Pareto line and * a highlighted one.",
     ],
   },
@@ -180,7 +194,7 @@ const EXPLORER: HelpSection[] = [
       ["t", "Turns / tokens / estimated spend"],
       ["w", "7, 14 or 30 days, or the full history of turns"],
       ["b", "Compare all three harnesses or a pair"],
-      ["v", "All models / top 8"],
+      ["v", "All models / the largest"],
     ],
   },
   {
@@ -223,7 +237,7 @@ export function helpSections(board: Board, state: BoardState): HelpSection[] {
   const traits = ranking && facetsOf(state).length > 0;
   const notes = [
     ...noteLines(board),
-    ...(ranking && availableViews(board, state).includes("history") ? HISTORY_NOTES : []),
+    ...(ranking ? viewNotes(board, state) : []),
     ...(traits ? ["Trait filters rank the filtered rows anew. / keeps the ranks."] : []),
   ];
   return [

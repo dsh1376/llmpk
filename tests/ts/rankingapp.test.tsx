@@ -111,12 +111,12 @@ test("m and M cycle the views that the data fills, with their options", async ()
   expect(app.frame()).toContain("A █ Input  B ▓ Output");
   expect(app.frame()).toContain("b Breakdown ‹ Cost per task ›");
   await app.keys("m");
-  expect(app.frame()).toContain("┃ median");
+  expect(app.frame()).toContain("● median");
   expect(app.frame()).toContain("b Measure ‹ Output speed ›");
   await app.keys("m");
   expect(app.frame()).toContain("Intel ↓");
   await app.keys("M");
-  expect(app.frame()).toContain("┃ median");
+  expect(app.frame()).toContain("● median");
 });
 
 test("the scatter keys change the axis, the scale, the Pareto line and the labels", async () => {
@@ -253,7 +253,7 @@ test("Space marks up to six rows with a shape in every view, and C clears", asyn
   await app.keys("m");
   expect(app.find("◆").length).toBeGreaterThanOrEqual(2);
   await app.keys("m");
-  expect(app.frame()).toContain("Atlas◆");
+  expect(app.frame()).toMatch(/Atlas.◆/);
   // The bar of the chosen row shows its cursor, so the selection moves off the marks.
   await app.keys("m", "j");
   expect(app.find("◆")).toHaveLength(2);
@@ -457,10 +457,12 @@ test("clicks in the charts select rows, sort and scroll", async () => {
     await app.click("Delta", 2);
     expect(app.frame()).toContain("Delta · Intelligence 30");
     await app.keys("m", "m");
-    expect(app.frame()).toContain("by Intel ↓");
-    await app.click("Median", 2);
+    // The range view opens in the order of its median, and its header turns the order.
     expect(app.frame()).toContain("Median ↓");
     expect(app.line(4)).toContain("low");
+    await app.click("Median", 2);
+    expect(app.frame()).toContain("Median ↑");
+    expect(app.line(4)).toContain("max");
   } finally {
     LAB.ranges = ranges;
   }

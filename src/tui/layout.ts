@@ -91,6 +91,17 @@ export function meterCells(ratio: number, width: number): number {
   return Math.max(1, Math.round(Math.min(1, ratio) * width));
 }
 
+/**
+ * A solid bar that ends to an eighth of a cell, padded to `width`. It covers less than one
+ * cell for a small positive value.
+ */
+export function solidBar(ratio: number, width: number): string {
+  const share = Number.isFinite(ratio) ? Math.max(0, Math.min(1, ratio)) : 0;
+  const eighths = share > 0 ? Math.max(1, Math.round(share * width * 8)) : 0;
+  const end = ["", "▏", "▎", "▍", "▌", "▋", "▊", "▉"][eighths % 8] ?? "";
+  return ("█".repeat(Math.floor(eighths / 8)) + end).padEnd(width);
+}
+
 /** The tab bar is row 0. Every view starts below it. */
 export const BODY_TOP = 1;
 /** Below this height the status line shows only while it has something to report. */

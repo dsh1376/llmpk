@@ -1,14 +1,5 @@
 import { type Board, type Column, formatValue, metricOf, type Row } from "../model.ts";
-import {
-  EMPTY_SQUARE,
-  ellipsis,
-  meterCells,
-  modeLabel,
-  NARROW,
-  rankingLayout,
-  SQUARE,
-  widthOf,
-} from "./layout.ts";
+import { ellipsis, modeLabel, NARROW, rankingLayout, SQUARE, solidBar, widthOf } from "./layout.ts";
 import {
   type BoardState,
   poolRows,
@@ -209,7 +200,6 @@ export function barChart(
   ];
   const block = rankingList(state, width, height, divider, header, (row, chosen, rank) => {
     const value = row.metrics[column.key];
-    const filled = value == null || !span ? 0 : meterCells((value - low) / span, bar);
     return [
       gutter(chosen),
       ...(narrow
@@ -224,9 +214,10 @@ export function barChart(
       cell(row.model ?? row.name, name - 1, nameStyle(chosen)),
       { text: " " },
       ...(mode ? [cell(modeLabel(row.mode, narrow), mode)] : []),
-      { text: SQUARE.repeat(filled), color: swatch(row) ?? "text" },
-      { text: EMPTY_SQUARE.repeat(value == null ? 0 : bar - filled), color: "rule" },
-      { text: " ".repeat(value == null ? bar : 0) },
+      {
+        text: solidBar(value == null || !span ? 0 : (value - low) / span, bar),
+        color: swatch(row) ?? "text",
+      },
       cell(
         format(row),
         values + 1,

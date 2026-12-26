@@ -420,7 +420,7 @@ function emptyChart(title: string, lines: string[], width: number, key?: string)
   return { lines: rows, hits: [] };
 }
 function benchmarkBlock(model: BenchmarkModel, width: number, height: number): Block {
-  if (model.kind === "scatter") return scatterView(model, width, height);
+  if (model.kind === "scatter") return scatterView({ ...model, names: "both" }, width, height);
   if (model.kind === "bars") return barView(model, width, height);
   return emptyChart(
     model.message,

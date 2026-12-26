@@ -89,7 +89,7 @@ const rowAt = (chart: BoardChart, x: number, y: number) => {
   return hit && indexOf(hit);
 };
 
-const GLYPH = /[•✚◆◈]/;
+const GLYPH = /[•●▲■○△□▼×*▽✚◆◈]/;
 /** The mark of a row in the scatter chart. */
 function markOf(chart: BoardChart, index: number) {
   for (const hit of rowHits(chart)) {
@@ -349,7 +349,7 @@ describe("scatter", () => {
     const state = stateWith(rows, { ...plain, selectedId: "a", marked: ["b"] });
     const chart = scatterChart(board, state, 80, 20);
     const glyph = (name: string) => markByName(chart, state, name).char;
-    expect([glyph("a"), glyph("b"), glyph("c")]).toEqual(["✚", "◆", "•"]);
+    expect([glyph("a"), glyph("b"), glyph("c")]).toEqual(["✚", "◆", "●"]);
     const both = stateWith(rows, { ...plain, selectedId: "b", marked: ["b"] });
     expect(markByName(scatterChart(board, both, 80, 20), both, "b").char).toBe("◈");
   });
@@ -483,7 +483,7 @@ describe("scatter", () => {
     const named = (hit: BoardChart["hits"][number]) => nameOf(state, indexOf(hit) ?? -1);
     // A point takes three cells at most, so a wider target is a label.
     const labels = rowHits(chart).filter((hit) => hit.y > 0 && hit.width > 3);
-    expect(labels.length).toBeGreaterThan(8);
+    expect(labels.length).toBeGreaterThan(5);
     for (const hit of labels) {
       expect(slice(chart, hit.y, hit.x, hit.width)).toBe(named(hit));
       for (let x = hit.x; x < hit.x + hit.width; x++)
@@ -552,6 +552,136 @@ describe("scatter", () => {
       expect([read(HIGH).bg, read(LOW).bg]).toEqual(["selected", undefined]);
     },
   );
+
+  /** Eight models on the Pareto line or at the top, and 20 that nothing sets apart. */
+  const field = [
+    ...Array.from({ length: 8 }, (_, i) =>
+      row(`lead-${i}`, { score: 50 + i * 6, cost: 2 ** i }, { color: "#22aa44" }),
+    ),
+    ...Array.from({ length: 20 }, (_, i) =>
+      row(`rest-${i}`, { score: 5 + ((i * 7) % 40), cost: 3 + ((i * 11) % 60) }, { color: RED }),
+    ),
+  ];
+
+  test("names and colors the models that stand out, and says how many are gray", () => {
+    const state = stateWith(field, { selectedId: "lead-7" });
+    const chart = scatterChart(board, state, 120, 30);
+    const names = [...labelled(chart, state).keys()];
+    expect(names.toSorted()).toEqual(Array.from({ length: 8 }, (_, i) => `lead-${i}`));
+    for (const [index, item] of rowsFor(state).entries()) {
+      const mark = markOf(chart, index);
+      if (!mark || item.name === "lead-7") continue;
+      const loud = item.name.startsWith("lead");
+      expect(mark.color).toEqual(loud ? { dark: "#22aa44" } : "muted");
+      if (!loud) expect(mark.char).toBe("•");
+    }
+    for (const width of [36, 80, 120])
+      expect(textOf(scatterChart(board, state, width, 20))[0]).toMatch(/\b2\d gray/);
+  });
+
+  test.each([80, 120])(
+    "the names at both ends of X stand beside those ends, at %i columns",
+    (width) => {
+      // One provider, as when only the shape tells the last point from the points around it.
+      const like = (name: string, modes: [number, number][]) =>
+        modes.map(([cost, score], i) =>
+          row(
+            `${name} ${i}`,
+            { score, cost },
+            { model: name, mode: `m${i}`, modeOrder: i, color: RED },
+          ),
+        );
+      const rows = [
+        ...like("Costly", [
+          [20, 40],
+          [60, 52],
+          [300, 66],
+        ]),
+        ...like("Middle", [
+          [10, 48],
+          [40, 60],
+          [90, 70],
+        ]),
+        ...like("Frugal", [
+          [1, 20],
+          [4, 30],
+          [9, 34],
+        ]),
+        ...field.slice(8),
+      ];
+      const state = stateWith(rows, { selectedId: "Middle 2" });
+      const chart = scatterChart(board, state, width, 30);
+      for (const [name, end] of [
+        ["Costly", "Costly 2"],
+        ["Frugal", "Frugal 0"],
+      ] as const) {
+        const mark = markByName(chart, state, end);
+        const y = textOf(chart).findIndex((line) => line.includes(name));
+        const x = textOf(chart)[y]?.indexOf(name) ?? -1;
+        expect(Math.abs(y - mark.y), name).toBeLessThanOrEqual(1);
+        const gap = Math.max(x - mark.x, mark.x - (x + name.length - 1), 0);
+        expect(gap, name).toBeLessThanOrEqual(2);
+      }
+    },
+  );
+
+  test("a selected or marked gray point gets its name and its shape", () => {
+    const state = stateWith(field, { selectedId: "rest-3", marked: ["rest-8"] });
+    for (const [width, height] of [
+      [34, 5],
+      [80, 20],
+      [120, 30],
+    ] as const) {
+      const chart = scatterChart(board, state, width, height);
+      const labels = labelled(chart, state);
+      for (const name of ["rest-3", "rest-8"]) {
+        const hit = labels.get(name);
+        expect([name, hit && slice(chart, hit.y, hit.x, hit.width)]).toEqual([name, name]);
+      }
+      expect(markByName(chart, state, "rest-3").char).toBe("✚");
+      expect(markByName(chart, state, "rest-8").char).toBe("◆");
+    }
+  });
+
+  test("a model without a name has no line in its color", () => {
+    const TEAL = "#118877";
+    const modes = (name: string, color: string, at: [number, number][]) =>
+      at.map(([cost, score], i) =>
+        row(`${name} ${i}`, { score, cost }, { model: name, mode: `m${i}`, modeOrder: i, color }),
+      );
+    // Only the selected model has a name in so few rows.
+    const rows = [
+      ...modes("Costly", TEAL, [
+        [20, 10],
+        [60, 30],
+        [300, 66],
+      ]),
+      ...field,
+    ];
+    const state = stateWith(rows, { selectedId: "lead-7" });
+    const drawn = (width: number, height: number) => {
+      const chart = scatterChart(board, state, width, height);
+      const named = textOf(chart).some((line) => line.includes("Costly"));
+      const inks = chart.lines
+        .flat()
+        .map(({ color }) => (typeof color === "object" ? color.dark : ""));
+      return [named, inks.includes(TEAL)];
+    };
+    expect(drawn(120, 30)).toEqual([true, true]);
+    // No other name has a clear place in so few rows.
+    expect(drawn(36, 4)).toEqual([false, false]);
+  });
+
+  test("a click on a gray point selects its row", () => {
+    const state = stateWith(field, { selectedId: "lead-7" });
+    const chart = scatterChart(board, state, 120, 30);
+    const gray = rowsFor(state).flatMap((item, index) => {
+      const mark = item.name.startsWith("rest") ? markOf(chart, index) : undefined;
+      return mark ? [{ index, mark }] : [];
+    });
+    expect(gray.length).toBeGreaterThan(15);
+    for (const { index, mark } of gray) expect(rowAt(chart, mark.x, mark.y)).toBe(index);
+  });
 
   test("names a model without its mode when only one of its modes is chosen", () => {
     const state = stateWith(modes, { selectedId: HIGH });
@@ -657,28 +787,28 @@ describe("range", () => {
   const lineOf = (chart: BoardChart, name: string) =>
     textOf(chart).findIndex((text) => text.includes(name));
   const medianAt = (chart: BoardChart, name: string) =>
-    cellsWith(chart, lineOf(chart, name), "┃")[0] as number;
+    cellsWith(chart, lineOf(chart, name), "●")[0] as number;
   const mediansOf = (chart: BoardChart, names: [string, string, string]) =>
     names.map((name) => medianAt(chart, name)) as [number, number, number];
 
   test("draws whiskers, the box and the median on one scale", () => {
     const rows = [
       spread("full", [0, 25, 50, 75, 100], { color: RED }),
-      spread("half", [0, 0, 25, 50, 50]),
+      spread("lower", [0, 0, 25, 50, 50]),
     ];
     const chart = rangeChart(board, stateWith(rows), 100, 10);
     const y = lineOf(chart, "full");
-    const from = cellsWith(chart, y, "├")[0] as number;
-    const to = cellsWith(chart, y, "┤")[0] as number;
+    const from = cellsWith(chart, y, "─")[0] as number;
+    const to = cellsWith(chart, y, "─").at(-1) as number;
     const median = medianAt(chart, "full");
-    const box = cellsWith(chart, y, "▓");
+    const box = cellsWith(chart, y, "━");
     const span = to - from;
     expect(span).toBeGreaterThan(30);
     expect(Math.abs(median - from - span / 2)).toBeLessThanOrEqual(1);
     expect(Math.abs((box[0] as number) - from - span / 4)).toBeLessThanOrEqual(1);
     expect(Math.abs((box.at(-1) as number) - from - (span * 3) / 4)).toBeLessThanOrEqual(1);
     expect(cellsOf(chart, y)[box[0] as number]?.color).toEqual({ dark: RED });
-    expect(Math.abs(medianAt(chart, "half") - from - span / 4)).toBeLessThanOrEqual(1);
+    expect(Math.abs(medianAt(chart, "lower") - from - span / 4)).toBeLessThanOrEqual(1);
     expect(textOf(chart)[y]).toMatch(/ 50.$/);
   });
 
@@ -700,7 +830,7 @@ describe("range", () => {
     const y = lineOf(chart, "full");
     const center = widthOf(header.slice(0, header.indexOf("50"))) + 1;
     expect(Math.abs(center - medianAt(chart, "full"))).toBeLessThanOrEqual(1);
-    expect(cellsWith(chart, y, "┤")[0]).toBeLessThan(header.indexOf("Median"));
+    expect(cellsWith(chart, y, "─").at(-1)).toBeLessThan(header.indexOf("Median"));
   });
 
   test("leaves out missing ends and dashes rows without values", () => {
@@ -710,9 +840,9 @@ describe("range", () => {
       spread("odd", [90, 60, 50, 40, -10]),
     ];
     const chart = rangeChart(board, stateWith(rows), 100, 10);
-    expect(textOf(chart)[lineOf(chart, "open")]).not.toContain("├");
-    expect(textOf(chart)[lineOf(chart, "open")]).toContain("┤");
-    expect(textOf(chart)[lineOf(chart, "none")]).not.toMatch(/[├┤▓─]/);
+    // Without a low end the box starts the row, and the line goes on to the high end.
+    expect(textOf(chart)[lineOf(chart, "open")]).toMatch(/open +━+●━+─+ /);
+    expect(textOf(chart)[lineOf(chart, "none")]).not.toMatch(/[━●─]/);
     expect(textOf(chart)[lineOf(chart, "none")]).toMatch(/ -.$/);
   });
 
@@ -751,7 +881,7 @@ describe("range", () => {
     const chart = rangeChart(board, stateWith(rows), 36, 8);
     const text = textOf(chart).join("\n");
     const y = lineOf(chart, "5.6");
-    const [from, to] = [cellsWith(chart, y, "├")[0], cellsWith(chart, y, "┤")[0]];
+    const [from, to] = [cellsWith(chart, y, "─")[0], cellsWith(chart, y, "─").at(-1)];
     expect((to as number) - (from as number)).toBeGreaterThanOrEqual(5);
     expect(text).toContain("5.2");
   });
@@ -776,14 +906,17 @@ describe("stack", () => {
   /** A selected row names amounts in its bar, so the tests select one that they do not measure. */
   const other = spend("zz", 1, 0);
 
-  test("divides each bar in proportion, on one scale", () => {
+  test("divides each bar by the share of each part, and shows the amount beside it", () => {
     const rows = [spend("big", 25, 75), spend("small", 40, 10), other];
     const chart = stackChart(board, stateWith(rows, { selectedId: "zz" }), 100, 10);
     const whole = partOf(chart, "small", "A") + partOf(chart, "small", "B");
-    expect(textOf(chart)[lineOf(chart, "big")]).not.toContain("▫");
+    expect(textOf(chart).join("\n")).toContain("share of the total");
+    for (const name of ["big", "small"])
+      expect(textOf(chart)[lineOf(chart, name)]).not.toContain("▫");
+    expect(textOf(chart)[lineOf(chart, "small")]).toContain("$50.00");
     const big = partOf(chart, "big", "A") + partOf(chart, "big", "B");
     expect(Math.abs(partOf(chart, "big", "A") - big / 4)).toBeLessThanOrEqual(1);
-    expect(Math.abs(whole - big / 2)).toBeLessThanOrEqual(1);
+    expect(whole).toBe(big);
     expect(Math.abs(partOf(chart, "small", "A") - (whole * 4) / 5)).toBeLessThanOrEqual(1);
   });
 
@@ -810,7 +943,6 @@ describe("stack", () => {
   test("gives a larger part no fewer cells than a smaller one, at every width", () => {
     const next = random(5);
     const values = Array.from({ length: 12 }, () => parts.map(() => Math.round(next() ** 3 * 100)));
-    // The last of these gets one cell, which belongs to its largest part.
     values.push([400, 400, 400, 400, 400], [1, 30, 2, 0, 3]);
     const rows = values.map((found, i) => row(`r${i}`, { score: 1, ...amounts(found) }));
     const state = stateWith([...rows, row("zz", { score: 1, a: 1 })], { selectedId: "zz" });
@@ -821,9 +953,7 @@ describe("stack", () => {
         const sizes = sizesOf(barOf(chart, `r${index}`, "Five"));
         const cells = [..."ABCDE"].map((letter) => sizes.get(letter) ?? 0);
         const drawn = cells.reduce((a, b) => a + b);
-        const share = (found.reduce((a, b) => a + b) / 2000) * whole;
-        expect(Math.abs(drawn - share)).toBeLessThanOrEqual(1);
-        if (share) expect(drawn).toBeGreaterThan(0);
+        expect(drawn).toBe(found.some(Boolean) ? whole : 0);
         for (const [i, a] of found.entries())
           for (const [j, b] of found.entries())
             if (a > b) expect(cells[i]).toBeGreaterThanOrEqual(cells[j] as number);
@@ -980,12 +1110,12 @@ describe("stack", () => {
     expect(Math.abs(size("gap") - size("full") * 0.6)).toBeLessThanOrEqual(1);
   });
 
-  test("names the amounts of the selected row in the bar and in the status", () => {
+  test("names the shares of the selected row in the bar and its amounts in the status", () => {
     const rows = [spend("a", 25, 75), spend("b", 10, 10)];
     const chart = stackChart(board, stateWith(rows, { selectedId: "a" }), 120, 10);
-    expect(textOf(chart)[lineOf(chart, "a ")]).toContain("A $25.00");
-    expect(textOf(chart)[lineOf(chart, "a ")]).toContain("B $75.00");
-    expect(textOf(chart)[lineOf(chart, "b ")]).not.toContain("$10.00 ");
+    expect(textOf(chart)[lineOf(chart, "a ")]).toContain("A 25%");
+    expect(textOf(chart)[lineOf(chart, "a ")]).toContain("B 75%");
+    expect(textOf(chart)[lineOf(chart, "b ")]).not.toContain("%");
     expect(chart.status).toBe("a · Spend $100.00 · Input $25.00 · Output $75.00");
     const none = stackChart(board, stateWith([row("none", { score: 1 }), ...rows]), 120, 10);
     expect(none.status).toContain("Spend");

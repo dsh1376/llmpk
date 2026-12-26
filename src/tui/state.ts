@@ -26,6 +26,8 @@ export interface BoardState {
   filter: string;
   sort: string;
   ascending: boolean;
+  /** The order to return to when the range view, which brings its own order, closes. */
+  sortBefore?: Pick<BoardState, "sort" | "ascending">;
   selectedId?: string;
   view: View;
   /** Show only the best mode of each model under the current sort. */

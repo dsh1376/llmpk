@@ -1,11 +1,12 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { col } from "../../src/model.ts";
+import { col, metricOf } from "../../src/model.ts";
 import { rankingLayout } from "../../src/tui/layout.ts";
-import type { BoardState } from "../../src/tui/state.ts";
+import { type BoardState, changeSort } from "../../src/tui/state.ts";
 import {
   availableViews,
   chartState,
   nextViewOf,
+  openView,
   stepAxis,
   stepBreakdown,
   stepMetric,
@@ -179,4 +180,31 @@ test("an axis needs a row that also has the active metric, as the scatter chart 
     3,
   );
   expect(axes).toEqual(["speed", "price", "speed"]);
+});
+
+test("the range view sorts by the metric that it draws, and gives the sort back", () => {
+  const table = labState({ sort: "intelligence", ascending: false });
+  const [first, second] = (LAB.ranges ?? []).map((range) => range.keys[2]) as [string, string];
+  const range = openView(LAB, table, "range");
+  expect([range.view, range.sort]).toEqual(["range", first]);
+  expect(range.ascending).toBe(metricOf(LAB, first)?.ascending ?? false);
+  // The other measurement brings its own order.
+  const other = stepBreakdown(LAB, range, 1);
+  expect(other.sort).toBe(second);
+  // A chosen row stays selected. Without one the view starts at its first row.
+  expect(range.selectedId).toBeUndefined();
+  expect(openView(LAB, { ...table, selectedId: "bravo" }, "range").selectedId).toBe("bravo");
+  // Leaving restores the order of the table.
+  const back = openView(LAB, other, "table");
+  expect([back.sort, back.ascending, back.sortBefore]).toEqual(["intelligence", false, undefined]);
+});
+
+test("a sort that is chosen in the range view stays", () => {
+  const range = openView(LAB, labState({ sort: "intelligence", ascending: false }), "range");
+  const chosen = changeSort(range, "price", true);
+  expect(stepBreakdown(LAB, chosen, 1).sort).toBe("price");
+  expect(openView(LAB, chosen, "table").sort).toBe("price");
+  // The same metric in the other direction is a choice too.
+  const turned = changeSort(range, range.sort, true);
+  expect(openView(LAB, turned, "table").sort).toBe(range.sort);
 });

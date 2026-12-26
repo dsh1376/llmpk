@@ -194,6 +194,29 @@ export function nextViewOf(board: Board, state: BoardState, delta = 1): View {
   return views[wrap(at + delta, views.length)] ?? "table";
 }
 
+/** The order that the range view starts with: by the median that it draws. */
+function rangeOrder(board: Board, state: BoardState): BoardState["sortBefore"] {
+  const column = metricOf(board, openRange(board, state)?.keys[2] ?? "");
+  return column && { sort: column.key, ascending: column.ascending ?? false };
+}
+/** Whether the range view still has the order that it started with, and not a chosen one. */
+function ownOrder(board: Board, state: BoardState): boolean {
+  const own = rangeOrder(board, state);
+  return Boolean(state.sortBefore && own?.sort === state.sort && own.ascending === state.ascending);
+}
+/** Open a view. The range view sorts by its metric until it closes or the user sorts. */
+export function openView(board: Board, state: BoardState, view: View): BoardState {
+  const before = ownOrder(board, state) ? state.sortBefore : undefined;
+  const next: BoardState = { ...state, ...before, sortBefore: undefined, view };
+  const order = viewOf(board, next) === "range" ? rangeOrder(board, next) : undefined;
+  if (!order) return next;
+  return {
+    ...next,
+    ...order,
+    sortBefore: { sort: next.sort, ascending: next.ascending },
+  };
+}
+
 export function stepAxis(board: Board, state: BoardState, delta: number): BoardState {
   const choices = xChoices(board, state);
   if (choices.length < 2) return state;
@@ -215,7 +238,8 @@ export function stepBreakdown(board: Board, state: BoardState, delta: number): B
   const view = viewOf(board, state) === "stack" ? "stack" : "range";
   const open = view === "stack" ? openStack(board, state) : openRange(board, state);
   const at = entries.findIndex((entry) => entry.key === open?.key);
-  return { ...state, [view]: entries[wrap(at + delta, entries.length)]?.key };
+  const next = { ...state, [view]: entries[wrap(at + delta, entries.length)]?.key };
+  return ownOrder(board, state) ? { ...next, ...rangeOrder(board, next) } : next;
 }
 /** The state for a chart function: the view, axis, breakdown and measurement that are open. */
 export const chartState = (board: Board, state: BoardState): BoardState => ({

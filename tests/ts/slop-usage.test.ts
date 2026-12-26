@@ -395,6 +395,23 @@ describe("models", () => {
     expect(all.ranking.at(-1)?.share).toBe("0.2%");
   });
 
+  test("keeps a model out of Other when it has a tenth of some day", () => {
+    const late = {
+      ...snapshot,
+      models: [
+        ...Array.from({ length: 10 }, (_, i) => turns(D1, "codex", `Model ${i + 1}`, 200 - i * 10)),
+        turns(D2, "codex", "Model 1", 80),
+        turns(D2, "codex", "New model", 10),
+        turns(D2, "codex", "Rare model", 9),
+      ],
+    };
+    const names = share({}, {}, late).ranking.map((row) => row.name);
+    expect(names).toContain("New model");
+    expect(names).not.toContain("Rare model");
+    expect(names).not.toContain("Model 9");
+    expect(names.at(-1)).toBe("Other");
+  });
+
   test("keeps mixed models apart for tokens and leaves unpriced rows out of Other", () => {
     const data = {
       ...snapshot,

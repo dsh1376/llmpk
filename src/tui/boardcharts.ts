@@ -67,6 +67,9 @@ const direction = ({ format, ascending }: Column): number =>
 
 // ---------------------------------------------------------------- scatter
 
+/** So many of the best models keep their color and name, also away from the Pareto line. */
+const TOP_MODELS = 6;
+
 /** A row with a value on both axes, and its place in the list. */
 interface Point {
   row: Row;
@@ -149,6 +152,18 @@ function leftOut(rows: Row[], zeros: Point[], x: Column, y: Column): LeftOut | u
   return {
     forms: [form((column) => column.label, false), form(short, false), form(short, true)],
     sum: `${total} not shown`,
+  };
+}
+
+/** As `leftOut`, with the count of points that have no name, which are gray. */
+function withGray(left: LeftOut | undefined, gray: number): LeftOut | undefined {
+  if (!gray) return left;
+  const short = `${gray} gray`;
+  const long = `${gray} gray ${gray === 1 ? "point has" : "points have"} no name`;
+  if (!left) return { forms: [long], sum: short };
+  return {
+    forms: [...left.forms.map((form) => `${long}, ${form}`), `${short}, ${left.forms.at(-1)}`],
+    sum: `${short}, ${left.sum}`,
   };
 }
 
@@ -258,8 +273,9 @@ export function scatterChart(
   const bestOf = (group: Point[]) => group.reduce((a, b) => (goodness(b) > goodness(a) ? b : a));
   const ranked = groups.toSorted((a, b) => goodness(bestOf(b)) - goodness(bestOf(a)));
   const place = new Map(ranked.map((group, i) => [group, i]));
-  // Lines that cannot all be told apart give their color to the chosen ones and stay quiet.
+  // Lines that cannot all be told apart are drawn for the chosen models only.
   const dense = groups.length > Math.max(12, height);
+  const ends = [Math.min, Math.max].map((end) => end(...drawn.map((point) => point.x)));
   const lines = groups.map((group): PlotLine => {
     const items = group.toSorted((a, b) => (a.row.modeOrder ?? 0) - (b.row.modeOrder ?? 0));
     const chosen = items.flatMap((point) => {
@@ -267,11 +283,14 @@ export function scatterChart(
       return name ? [{ id: point.row.id, ...name }] : [];
     });
     const onFront = items.filter((point) => front.has(point));
-    // The one label of a line without chosen points stands at its best point.
-    const anchor = bestOf(onFront.length ? onFront : items);
-    const rank = place.get(group) ?? 0;
-    // Labels go to the lines on the Pareto line first, then to the best of the rest.
-    const priority = onFront.length ? rank : groups.length + rank;
+    const anchor = bestOf(items);
+    // The models that a reader looks for: chosen, on the Pareto line, best, and at both ends.
+    const end = items.find((point) => ends.includes(point.x));
+    const key =
+      end !== undefined ||
+      chosen.length > 0 ||
+      onFront.length > 0 ||
+      (place.get(group) ?? 0) < TOP_MODELS;
     return {
       family: modelKey(anchor.row),
       name: clean(anchor.row.model ?? anchor.row.name),
@@ -284,22 +303,23 @@ export function scatterChart(
         y: point.y,
         xText: formatValue(point.x, x.format),
         yText: formatValue(point.y, y.format),
-        opacity: 1,
+        opacity: key ? 1 : 0,
         onFrontier: front.has(point),
       })),
       best: items.indexOf(anchor),
-      opacity: dense && !chosen.length ? 0.1 : 0.8,
+      opacity: chosen.length || end || (key && !dense) ? 0.8 : 0,
       strong: false,
-      labelOpacity: 1,
-      priority,
+      labelOpacity: key ? 1 : 0,
       labels: chosen.length ? chosen : undefined,
+      nameAt: end?.row.id,
     };
   });
 
   const notes = [direction(x) < 0 ? "lower is better" : "", log ? "log scale" : ""].filter(Boolean);
   const upTitle = direction(y) < 0 ? `${y.label} (lower is better)` : y.label;
   const zeros = points.filter((point) => !fits(point.x));
-  const top = topLine([upTitle, y.label], leftOut(rows, zeros, x, y), width);
+  const left = leftOut(rows, zeros, x, y);
+  const groupSizes = new Map(lines.map((line) => [line.family, line.points.length]));
   const plot: Plot = {
     log,
     x: {
@@ -309,7 +329,7 @@ export function scatterChart(
       ticks: axisTicks(xLow, xHigh, x.format, log, Math.max(2, Math.floor(width / 14))),
     },
     y: {
-      title: top.title,
+      title: upTitle,
       low: yLow,
       high: yHigh,
       ticks: axisTicks(yLow, yHigh, y.format, false, Math.max(2, Math.min(8, height / 3))),
@@ -321,9 +341,13 @@ export function scatterChart(
       .map((point) => ({ x: point.x, y: point.y })),
     cursor: drawn.some((point) => point.row === selected) ? selected.id : undefined,
     marked,
-    shapes: false,
-    inline: true,
-    note: top.note,
+    shapes: !state.noLabels,
+    names: "beside",
+    quiet: true,
+    top: (unnamed) => {
+      const gray = [...unnamed].reduce((sum, family) => sum + (groupSizes.get(family) ?? 0), 0);
+      return topLine([upTitle, y.label], withGray(left, gray), width);
+    },
   };
   const view = scatterView(plot, width, height);
   const places = new Map(drawn.map((point) => [point.row.id, point.index]));
@@ -539,32 +563,24 @@ function cellsOfParts(values: (number | null)[], max: number, width: number): nu
   return shares.map((share) => share.cells);
 }
 
-/** The bar of one row. The chosen row also names the amounts where a part has room. */
+/**
+ * The bar of one row, which is as long as its total: the parts are shares of it. The chosen row
+ * also names the shares where a part has room.
+ */
 function stackedBar(
-  { values }: Amounts,
+  { values, drawn, total }: Amounts,
   segments: Segment[],
-  {
-    max,
-    width,
-    ink,
-    chosen,
-    format,
-  }: {
-    max: number;
-    width: number;
-    ink: Ink;
-    chosen: boolean;
-    format: MetricFormat;
-  },
+  { width, ink, chosen }: { width: number; ink: Ink; chosen: boolean },
 ): Line {
   if (values.every((value) => value === null)) return pad([{ text: "-", color: "muted" }], width);
+  const max = Math.max(drawn, total ?? 0);
   const line: Line = [];
   let end = 0;
   for (const [part, size] of cellsOfParts(values, max, width).entries()) {
     if (!size) continue;
     const { letter, fill } = segments[part] as Segment;
-    const amount = `${letter} ${formatValue(values[part], format)} `;
-    const text = chosen && widthOf(amount) < size ? amount : letter;
+    const share = `${letter} ${Math.round(((values[part] ?? 0) / max) * 100)}% `;
+    const text = chosen && widthOf(share) <= size ? share : letter;
     line.push(
       { text, color: "onTab", bg: ink, bold: true },
       { text: fill.repeat(size - widthOf(text)), color: ink },
@@ -634,20 +650,19 @@ export function stackChart(
   );
   const total = stack.total ? metricOf(board, stack.total) : undefined;
   const format = total?.format ?? metricOf(board, stack.parts[0]?.key ?? "")?.format ?? "number";
-  // Bars share one scale, which a text filter does not change.
-  let max = 0;
-  let some = false;
-  for (const row of poolRows(state)) {
-    const found = amounts(row, stack);
-    max = Math.max(max, found.drawn, found.total ?? 0);
-    some ||= found.total !== null || found.values.some((value) => value !== null);
-  }
+  const some = poolRows(state).some((row) => {
+    const { total, values } = amounts(row, stack);
+    return total !== null || values.some((value) => value !== null);
+  });
   if (!some) return notice(`No ${stack.label} values to chart`, width, height);
   const shown = (row: Row) => formatValue(amounts(row, stack).total, format);
   const heading = valueHeader("Total", stack.total, state);
   const layout = listLayout(state, rows, width, [heading, ...rows.map(shown)]);
 
-  const title = ellipsis(stack.label, layout.plot);
+  const title =
+    [`${stack.label}, share of the total`, `${stack.label}, share`].find(
+      (text) => widthOf(text) <= layout.plot,
+    ) ?? ellipsis(stack.label, layout.plot);
   const by = sortNote(board, state, [stack.total ?? ""]);
   const note = by && widthOf(title) + 2 + widthOf(by) <= layout.plot ? `  ${by}` : "";
   const header: Line = [
@@ -674,7 +689,7 @@ export function stackChart(
       const ink = swatch(row) ?? "text";
       return [
         ...rowStart(state, row, chosen, rank, layout),
-        ...stackedBar(found, segments, { max, width: layout.plot, ink, chosen, format }),
+        ...stackedBar(found, segments, { width: layout.plot, ink, chosen }),
         cell(
           formatValue(found.total, format),
           layout.value,
@@ -707,7 +722,7 @@ export function stackChart(
 /** Percentiles span a factor of this before the axis turns logarithmic. */
 const LOG_SPAN = 30;
 
-/** Whiskers between the ends, a box between the quartiles and a mark at the median. */
+/** A line between the ends, a thick one between the quartiles and a dot at the median. */
 function boxPlot(
   [low = null, q1 = null, median = null, q3 = null, high = null]: (number | null)[],
   cellOf: (value: number) => number,
@@ -720,14 +735,9 @@ function boxPlot(
   };
   const left = low ?? q1 ?? median;
   const right = high ?? q3 ?? median;
-  if (left !== null && right !== null) {
-    const [from, to] = [cellOf(left), cellOf(right)];
-    fill(from, to, { text: "─", color: "muted" });
-    if (from !== to && low !== null) cells[Math.min(from, to)] = { text: "├", color: "muted" };
-    if (from !== to && high !== null) cells[Math.max(from, to)] = { text: "┤", color: "muted" };
-  }
-  if (q1 !== null && q3 !== null) fill(cellOf(q1), cellOf(q3), { text: "▓", color: ink });
-  if (median !== null) cells[cellOf(median)] = { text: "┃", color: "strong", bold: true };
+  if (left !== null && right !== null) fill(cellOf(left), cellOf(right), { text: "─", color: ink });
+  if (q1 !== null && q3 !== null) fill(cellOf(q1), cellOf(q3), { text: "━", color: ink });
+  if (median !== null) cells[cellOf(median)] = { text: "●", color: "strong", bold: true };
   return joined(cells);
 }
 
@@ -745,7 +755,7 @@ function rangeFacts(values: (number | null)[], { label }: Range, format: MetricF
   return facts.length ? `${label}: ${facts.join(" · ")}` : `no ${label} values`;
 }
 
-/** One box with whiskers for each row, from the percentiles of the open range. */
+/** One line for each row, from the percentiles of the open range. */
 export function rangeChart(
   board: Board,
   state: BoardState,
@@ -803,7 +813,7 @@ export function rangeChart(
       { text: ` ${range.label}`, color: "strong", bold: true },
       { text: note ? ` · ${note}` : "", color: "muted" },
     ];
-    const key = "├─┤ low to high  ▓ quartiles  ┃ median ";
+    const key = "─ low to high  ━ middle half  ● median ";
     above.push(
       lineWidth(title) + widthOf(key) + 2 <= width
         ? spread(title, [{ text: key, color: "muted" }], width)

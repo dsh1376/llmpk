@@ -289,17 +289,38 @@ describe("stacked area", () => {
     ).toEqual([`C ${BLUE}`, `B ${GREEN}`, `A ${RED}`]);
   });
 
-  test("names its bands with the keys of the legend", () => {
-    const block = usageView(balanceModel(seriesOf(flat(30, 40, 35, 25))), 80, 24);
-    const chart = plot(block);
-    for (const [key, color] of [
-      ["A", RED],
-      ["B", GREEN],
-      ["C", BLUE],
-    ] as const) {
-      expect(chart.lines.flat().some((cell) => cell.char === key && cell.bg === color)).toBe(true);
-      expect(screen(block)).toContain(`${key} `);
-    }
+  test("writes a name in each band that has room for it, and the key letter in the others", () => {
+    // Gamma is wide enough for a letter on three days only.
+    const short = (day: number) => day >= 10 && day < 13;
+    const days = Array.from({ length: 30 }, (_, day) => day);
+    const shares = [
+      days.map(() => 60),
+      days.map((day) => (short(day) ? 20 : 36)),
+      days.map((day) => (short(day) ? 20 : 4)),
+    ];
+    const block = usageView(balanceModel(seriesOf(shares)), 80, 24);
+    const lines = screen(block).split("\n").slice(3);
+    const inBand = (name: string, color: string) =>
+      plot(block).lines.some((line) =>
+        line
+          .map((cell) => (cell.bg === color ? cell.char : " "))
+          .join("")
+          .includes(name),
+      );
+    expect([inBand("Alpha", RED), inBand("Beta", GREEN), inBand("Gamma", BLUE)]).toEqual([
+      true,
+      true,
+      false,
+    ]);
+    const letters = plot(block)
+      .lines.flat()
+      .filter((cell) => cell.char === "C");
+    expect(letters.map((cell) => cell.bg)).toEqual([BLUE]);
+    expect(screen(block)).toContain("C ");
+    // The end of each band says its share of the last day. A band under 5% says nothing.
+    expect(lines.filter((line) => /60% Alpha *$/.test(line))).toHaveLength(1);
+    expect(lines.filter((line) => /36% Beta *$/.test(line))).toHaveLength(1);
+    expect(lines.filter((line) => /4% Gamma *$/.test(line))).toHaveLength(0);
   });
 
   // An even split falls on the edge of two rows when the row count is even.
@@ -501,10 +522,10 @@ describe("models and harnesses", () => {
     expect(screen(block)).toContain("Jan 1 – Jan 30 · UTC");
     const header = lines.findIndex((line) => line.includes("30-day averages"));
     expect(lines[header]).toMatch(/Per turn +Share +Change/);
-    expect(lines[header + 1]).toMatch(/^ 1 A Alpha +▪+▫+ +1\.0K +50\.0% +\+0\.5pp$/);
-    expect(lines[header + 2]).toMatch(/^ 2 B Beta +▪+▫+ +2\.0K +30\.0% +\+1\.5pp$/);
+    expect(lines[header + 1]).toMatch(/^ 1 A Alpha +█+ +1\.0K +50\.0% +\+0\.5pp$/);
+    expect(lines[header + 2]).toMatch(/^ 2 B Beta +█+ +2\.0K +30\.0% +\+1\.5pp$/);
     expect(header).toBeGreaterThan(plot(block).rows.at(-1) ?? lines.length);
-    const filled = (line = "") => [...line].filter((char) => char === "▪").length;
+    const filled = (line = "") => [...line].filter((char) => char === "█").length;
     expect(filled(lines[header + 1])).toBeGreaterThan(filled(lines[header + 3]));
   });
 
@@ -512,7 +533,7 @@ describe("models and harnesses", () => {
     const block = usageView(shareModel(series), 80, 30);
     const lines = textOf(block);
     for (const item of series) {
-      const y = lines.findIndex((line) => line.includes(item.name));
+      const y = lines.findIndex((line) => line.includes(` ${item.name} `) && /\+\d/.test(line));
       expect(click(block, 1, y)).toEqual({ type: "focus", id: item.id });
       expect(click(block, (lines[y] ?? "").length - 1, y)).toEqual({ type: "focus", id: item.id });
     }
@@ -521,7 +542,7 @@ describe("models and harnesses", () => {
   test("highlights the focused row and dims the others", () => {
     const block = usageView(shareModel(series, { focus: "beta" }), 80, 30);
     const row = (name: string) =>
-      block.lines.find((line) => line.some((part) => part.text.startsWith(name))) ?? [];
+      block.lines.findLast((line) => line.some((part) => part.text.startsWith(name))) ?? [];
     expect(row("Beta").every((part) => part.bg === "selected")).toBe(true);
     expect(row("Beta")[0]?.text).toBe("▌");
     expect(inkOf(row("Alpha").find((part) => part.text.startsWith("Alpha"))?.color)).toBe("muted");

@@ -245,7 +245,12 @@ const amountOf = (metric: UsageMetric) =>
 const reports = (metric: UsageMetric, row: UsageMetricsRow) =>
   (metric === "tokens" ? row.tokenTurns : row.pricedTurns) > 0;
 
-/** The largest models, then the source's own buckets, and "Other" for the rest. */
+/** A model with this share of some day is not part of "Other", which would hide its rise. */
+const VISIBLE_SHARE = 0.1;
+/**
+ * The largest models and those that were large on some day, then the source's own buckets, and
+ * "Other" for the rest.
+ */
 function topModels(
   catalog: Catalog | undefined,
   sums: Amounts[],
@@ -256,8 +261,11 @@ function topModels(
   const named = sums
     .filter((item) => item.id !== OTHER_MODELS && !buckets.includes(item.id))
     .sort(bySize);
+  const daily = days.map((_, i) => sum(sums.map((item) => item.values[i] ?? 0)));
+  const large = ({ values }: Amounts, i: number) =>
+    i < limit || daily.some((all, day) => all > 0 && (values[day] ?? 0) / all >= VISIBLE_SHARE);
   const shown: Series[] = named
-    .slice(0, limit)
+    .filter(large)
     .map((item) => ({ ...item, ...modelStyle(catalog, item.id) }));
   for (const id of buckets) {
     const amounts = sums.find((item) => item.id === id);
@@ -265,7 +273,10 @@ function topModels(
     const style = id === MIXED ? { id, name: id, color: MIXED_BROWN } : modelStyle(catalog, id);
     shown.push({ ...amounts, ...style });
   }
-  const rest = [...named.slice(limit), ...sums.filter((item) => item.id === OTHER_MODELS)];
+  const rest = [
+    ...named.filter((item, i) => !large(item, i)),
+    ...sums.filter((item) => item.id === OTHER_MODELS),
+  ];
   if (rest.length)
     shown.push({
       id: "other",

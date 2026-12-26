@@ -186,7 +186,7 @@ The board has two sections, Benchmarks and Usage. The first line of the board se
 | `a` | Actions: show, hide or isolate a model or provider | |
 | `c` | Code only | |
 | `p`, `s`, `n` | Pareto line, linear / log axis, labels | |
-| `v` | Group the bars by model | All models / top 8 |
+| `v` | Group the bars by model | All models / the largest |
 | `o` | Highest bar last / first | |
 | `w`, `b` | | Time window, harness pair |
 | `e` | Save the chart as an SVG image in the working directory | Same |
@@ -194,6 +194,8 @@ The board has two sections, Benchmarks and Usage. The first line of the board se
 | `Esc` | Close the open layer, then clear the selection and highlights | Same |
 
 The model list opens with the default models of the site. `Show all models` adds the others. Usage data loads when the section opens.
+
+Three things differ from the site. The scatter charts also write each name beside its line. A bar of one model is solid up to its lowest value and lighter up to its highest. The Usage chart of models keeps the top 8 and every model that had at least 10% of some day, so that a new model is not part of Other.
 
 On narrow terminals, inactive tabs shorten to their numbers so all six stay visible. A tab shows a spinner while its source loads and `!` after a failure.
 
@@ -212,6 +214,8 @@ On narrow terminals, inactive tabs shorten to their numbers so all six stay visi
 AA's cached price is `(7 × cache hit + 2 × input + output) / 10`, in USD per million tokens. The uncached blend is `(3 × input + output) / 4`; cache discount is `1 - cache hit / input`. Missing component prices leave the result unavailable. Prices below one cent show two significant digits.
 
 In the AA directory, the six capability indexes and the Progress Index hold only the models that the site selects by default, because the page does not publish the others as plain data. The status line shows the total, such as `30 of 116 models`. The run cost of an evaluation is for the whole run, while the charts of the site divide it by a fixed number of tasks. Search costs are per 1,000 tasks. GPU rental prices are partial, because the page names only some of the chips. The 95% column is half the width of the interval. On the Decision Index, a lower Brier score is better.
+
+The scatter view gives a color, a shape and a name to the models on the Pareto line, the six best, those at both ends of the X axis and the selected or marked ones. A name appears only where it has a clear place, except that of a selected or marked model. The other points are gray, and the first line says how many. Select or mark a gray point to see its name. The stack view shows the share of each part, with the total at the right. The range view starts in the order of its median and gives the old order back when it closes.
 
 The history view draws the selected row with the marked rows, or with the first eight. AA and API Providers show the output speed of the last seven days, which is all that the site gives without an account. Image, video, speech and transcription hosts show up to three months. The history of AA, API Providers, Image Providers and Video Providers loads when its view opens. Coding Agents has a category for each model that the site compares across harnesses, with tool calls by type and by agent.
 

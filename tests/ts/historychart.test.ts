@@ -31,17 +31,38 @@ test("the chart draws a line for each row with samples and names the open day", 
   expect(lines).toHaveLength(20);
   expect(lines[0]).toContain("Speed t/s");
   expect(lines[0]).toContain("3 of 5 rows");
-  for (const name of ["Atlas (max)", "Bravo", "Cedar"])
+  for (const name of ["Atlas max", "Bravo", "Cedar"])
     expect(lines.some((line) => line.includes(name))).toBe(true);
   expect(lines.some((line) => line.includes("Delta"))).toBe(false);
   expect(view.status).toBe("Atlas (max) · Speed t/s 85 · 2026-12-04");
+});
+
+test("each line has its newest value, its model and its mode, without a crosshair", () => {
+  const rows = [
+    { ...labRow({ id: "one", name: "x", creator: "Acme", intelligence: 9, price: 1 }) },
+    { ...labRow({ id: "two", name: "y", creator: "Acme", intelligence: 8, price: 1 }) },
+  ].map((row, i) => ({
+    ...row,
+    name: `Atlas Large (${i ? "low" : "max"}, Default Fallback)`,
+    model: "Atlas Large",
+    mode: i ? "low" : "max",
+  }));
+  const series = { one: [day(1, 70), day(2, 80)], two: [day(1, 40), day(2, 50)] };
+  const draw = (width: number) =>
+    text(historyChart(BOARD, labState({ rows, history: { series } }), width, 20)).join("\n");
+  expect(draw(120)).toContain("80 Atlas Large max");
+  expect(draw(120)).toContain("50 Atlas Large low");
+  expect(draw(120)).not.toMatch(/[╌╎]/);
+  // A narrow chart gives up the value before a part of the name.
+  expect(draw(60)).toContain("Atlas Large max");
+  expect(draw(60)).not.toContain("80 Atlas");
 });
 
 test("marked rows replace the leading rows, and the scale fits the drawn lines", () => {
   const view = historyChart(BOARD, labState({ history, marked: ["bravo"] }), 100, 20);
   const shown = text(view).join("\n");
   expect(shown).toContain("Bravo");
-  expect(shown).toContain("Atlas (max)");
+  expect(shown).toContain("Atlas max");
   expect(shown).not.toContain("Cedar");
   expect(shown).not.toContain("1000");
   expect(shown).toContain("◆");

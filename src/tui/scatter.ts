@@ -6,11 +6,15 @@ import type { Ink } from "./theme.ts";
 
 /** Cells that the plot keeps beside a label column. */
 const MIN_PLOT = 32;
-const LABEL_SHARE = 0.3;
+export const LABEL_SHARE = 0.3;
 /** Free cells between the plot and the labels, so a leader is visible at the right edge. */
 const LEADER_CELLS = 2;
 /** Longest label inside the plot. */
 const CALLOUT_MAX = 28;
+/** A name with a place worse than this would read as the name of another line. */
+const UNCLEAR = 40;
+/** The cost of a name that stands beside another point than the wanted one. */
+const AWAY = 36;
 /** From this height the x title can have its own row. */
 const TITLE_ROW_HEIGHT = 8;
 /** Fewer free cells than this on the first line show no readable line name. */
@@ -62,13 +66,13 @@ interface Cell {
 type Dot = [x: number, y: number];
 export interface PlotLine extends Omit<ScatterLine, "color"> {
   color: Ink;
-  /** Lower keeps its label longer than the lines of its rank. Default: the position. */
-  priority?: number;
   /**
    * Inline labels for single points, in place of the one label of the line. A suffix stays
    * whole when the name is cut.
    */
   labels?: { id: string; name: string; suffix: string }[];
+  /** The point that the name should stand beside, when it has a clear place there. */
+  nameAt?: string;
 }
 /** What the view reads of a chart model. A `ScatterModel` is one. */
 export interface Plot
@@ -83,8 +87,18 @@ export interface Plot
   note?: string;
   /** Draw only the labeled point of each line, the cursor and the pins. */
   bare?: boolean;
-  /** Labels stand beside their points, in place of the column at the right. */
-  inline?: boolean;
+  /**
+   * Where the names stand: in a column at the right, beside a point of their line, or both.
+   * Default: "column".
+   */
+  names?: "column" | "beside" | "both";
+  /**
+   * Draw no crosshair and no dim line, and a thin Pareto line. A line without a name has gray
+   * points of one shape.
+   */
+  quiet?: boolean;
+  /** The first line, when it depends on the families whose names found no place. */
+  top?: (unnamed: ReadonlySet<string>) => { title: string; note?: string };
 }
 interface Entry {
   line: PlotLine;
@@ -265,108 +279,145 @@ interface Callout {
   part: Part;
   id: string;
 }
-/** A label that asks for a place. It may stand beside any of its `owners`. */
+/** A label that asks for a place beside one of its `points`. */
 interface Wanted {
+  family: string;
   name: string;
   suffix: string;
   color: Ink;
   rank: number;
-  id: string;
-  dot: Dot;
-  owners: ScatterPoint[];
+  points: ScatterPoint[];
+  /** The point that the name should stand beside. */
+  nameAt?: string;
 }
-/** The inline labels of the lines, the chosen points first. */
-function wantedLabels(
-  entries: Entry[],
-  { cursor, pinned }: Plot,
-  at: (x: number, y: number) => Dot,
-): Wanted[] {
+/** Models of one provider have equal colors, but each row has its own swatch. */
+const inkKey = (ink?: Ink) => (typeof ink === "object" ? ink.dark : ink);
+/** The labels inside the plot: one for each line, or one for each chosen point of a line. */
+function wantedLabels(entries: Entry[], { cursor, pinned }: Plot): Wanted[] {
   return entries
+    .filter(({ line }) => line.labelOpacity >= DIM)
     .flatMap(({ line, rank }): Wanted[] => {
-      const { color, points } = line;
-      const label = (point: ScatterPoint, rest: Pick<Wanted, "name" | "suffix" | "rank">) => ({
-        ...rest,
+      const { family, color, points, nameAt } = line;
+      if (!line.labels)
+        return [{ family, color, name: line.name, suffix: "", rank, points, nameAt }];
+      return line.labels.map(({ id, name, suffix }) => ({
+        family,
         color,
-        id: point.id,
-        dot: at(point.x, point.y),
-      });
-      if (!line.labels) {
-        const point = points[line.best] ?? points[0];
-        return point
-          ? [{ ...label(point, { name: line.name, suffix: "", rank }), owners: points }]
-          : [];
-      }
-      return line.labels.flatMap(({ id, name, suffix }) => {
-        const point = points.find((item) => item.id === id);
+        name,
+        suffix,
         // A point ranks by its own state: a marked mode of the selected model is not selected.
-        const own = id === cursor && id !== pinned ? 0 : 1;
-        return point ? [{ ...label(point, { name, suffix, rank: own }), owners: [point] }] : [];
-      });
-    })
-    .sort((a, b) => a.rank - b.rank);
+        rank: id === cursor && id !== pinned ? 0 : 1,
+        points: points.filter((point) => point.id === id),
+      }));
+    });
 }
 /**
- * Labels for at most half as many points as the plot has rows, beside the chosen ones. Each takes
- * the first place that covers no point and touches no other label: right or
- * left of it, else above or below, where no other point could claim it. Places that spare the
- * Pareto line come first. A chosen point takes a place beside it even when that covers others.
+ * Labels beside points. Every place next to every point of a line competes. It costs to cover a
+ * line and to stand near a point or a line of another model, because a reader takes the nearest
+ * line for the owner. No label covers a point, except that of a chosen point when `forced`: it
+ * then covers as few as it can, never a chosen one.
  */
-function callouts(grid: Cell[][], wanted: Wanted[]): Callout[] {
-  const placed: Callout[] = [];
-  let others = Math.ceil(grid.length / 2);
+function callouts(
+  grid: Cell[][],
+  wanted: Wanted[],
+  at: (x: number, y: number) => Dot,
+  forced: boolean,
+): (Callout & { family: string })[] {
+  type Place = Callout & { family: string; cost: number };
   const columns = grid[0]?.length ?? 0;
   const longest = Math.min(CALLOUT_MAX, Math.floor(columns * 0.45));
-  for (const { name, suffix, color, rank, id, dot, owners } of wanted) {
+  const placed: Place[] = [];
+  const lineLayers = [LAYER.line, LAYER.strongLine, LAYER.frontier];
+
+  const placesOf = (item: Wanted, crowded = false) => {
+    const { family, name, suffix, color, rank, points, nameAt } = item;
     // The end of a name often tells the host or the model of an agent.
     const text = middleEllipsis(clean(name), longest - widthOf(suffix)) + suffix;
     const width = widthOf(text);
-    const at = { x: column(dot[0]), y: row(dot[1]) };
-    // A label beside another point would name that point.
-    const owner = grid[at.y]?.[at.x]?.owner;
-    const shown = owners.some((point) => point.id === owner);
-    if (!width || !shown || (rank === 3 && !others)) continue;
-    const places = [
-      [at.x + 1, at.y],
-      [at.x - width, at.y],
-      [at.x, at.y - 1],
-      [at.x - width + 1, at.y - 1],
-      [at.x, at.y + 1],
-      [at.x - width + 1, at.y + 1],
-    ] as const;
-    const inside = ([x, y]: readonly [number, number]) =>
-      x >= 0 && x + width <= columns && y >= 0 && y < grid.length;
-    const apart = ([x, y]: readonly [number, number]) =>
-      placed.every((other) => other.y !== y || x > other.x + other.width || other.x > x + width);
-    const clear = ([x, y]: readonly [number, number], spare: boolean) => {
-      // A neighbor point, also one in the row of this point, would read as the owner.
-      for (let i = x - 1; i <= x + width; i++) {
-        const own = i === at.x;
-        if (grid[y]?.[i]?.owner !== undefined && !(own && y === at.y)) return false;
-        if (grid[at.y]?.[i]?.owner !== undefined && !own) return false;
-        if (spare && i >= x && i < x + width && grid[y]?.[i]?.layer === LAYER.frontier)
-          return false;
-      }
-      return true;
-    };
-    const fits = places.filter((place) => inside(place) && apart(place));
-    const under = ([x, y]: readonly [number, number]) =>
-      (grid[y]?.slice(x, x + width) ?? []).filter((cell) => cell.owner !== undefined);
-    // A chosen line keeps its label in a crowd. It covers as few points as it can, never a
-    // chosen one.
-    const crowded = () =>
-      fits
-        .filter((p) => p[1] === at.y && under(p).every((cell) => cell.layer < LAYER.pinned))
-        .sort((a, b) => under(a).length - under(b).length)[0];
-    const found =
-      fits.find((place) => clear(place, true)) ??
-      fits.find((place) => clear(place, false)) ??
-      (rank < 3 ? crowded() : undefined);
-    if (!found) continue;
-    const [x, y] = found;
+    const own = new Set(points.map((point) => point.id));
     const part: Part =
-      rank === 0 ? { text, color, bold: true, bg: "selected" } : { text, color, bold: rank < 3 };
-    if (rank === 3) others -= 1;
-    placed.push({ x, y, width, part, id });
+      rank === 0 ? { text, color, bold: true, bg: "selected" } : { text, color, bold: true };
+    const costAt = (x: number, y: number): number | undefined => {
+      let cost = 0;
+      for (let cy = y - 1; cy <= y + 1; cy++)
+        for (let cx = x - 5; cx < x + width + 5; cx++) {
+          const cell = grid[cy]?.[cx];
+          if (!cell?.layer) continue;
+          const under = cy === y && cx >= x && cx < x + width;
+          const near = cx >= x - 2 && cx < x + width + 2;
+          if (cell.owner !== undefined) {
+            if (under && (!crowded || cell.layer >= LAYER.pinned)) return;
+            if (own.has(cell.owner)) continue;
+            // Beside a point the name would read as the name of that point.
+            if (cell.layer === LAYER.dimPoint) cost += near ? 0.5 : 0;
+            else {
+              // The same color leaves only the shape to tell the models apart.
+              const alike = inkKey(cell.ink) === inkKey(color) ? 1.5 : 1;
+              if (cy === y) cost += (near ? 14 : 9) * alike;
+              else cost += near ? 4 * alike : 0;
+            }
+          } else if (near && lineLayers.includes(cell.layer)) {
+            const mine = cell.ink === color && cell.layer !== LAYER.frontier;
+            cost += under ? (mine ? 1 : 6) : mine ? 0 : 1.5;
+          }
+        }
+      return cost;
+    };
+    return points.flatMap((point): Place[] => {
+      const [dotX, dotY] = at(point.x, point.y);
+      const [px, py] = [column(dotX), row(dotY)];
+      // A covered point cannot show whose name this is.
+      if (!width || grid[py]?.[px]?.owner !== point.id) return [];
+      const away = nameAt && nameAt !== point.id ? AWAY : 0;
+      const middle = px - Math.floor(width / 2);
+      const around = [
+        [px + 2, py, 0],
+        [px - width - 1, py, 0],
+        [px + 1, py + 1, 2],
+        [px - width, py - 1, 2],
+        [px + 1, py - 1, 3],
+        [px - width, py + 1, 3],
+        [middle, py - 1, 3],
+        [middle, py + 1, 3],
+      ] as const;
+      return around.flatMap(([x, y, base]): Place[] => {
+        if (x < 0 || y < 0 || y >= grid.length || x + width > columns) return [];
+        if (placed.some((o) => o.y === y && x <= o.x + o.width && o.x <= x + width)) return [];
+        const cost = costAt(x, y);
+        return cost === undefined
+          ? []
+          : [{ family, x, y, width, part, id: point.id, cost: base + cost + away }];
+      });
+    });
+  };
+  const byCost = (a: Place, b: Place) => a.cost - b.cost;
+
+  const chosen = (item: Wanted) => forced && item.rank < 3;
+  for (const item of wanted.filter(chosen).sort((a, b) => a.rank - b.rank)) {
+    const [best] = placesOf(item).sort(byCost);
+    const found = best ?? placesOf(item, true).sort(byCost)[0];
+    if (found) placed.push(found);
+  }
+  const rest = new Set(wanted.filter((item) => !chosen(item)));
+  while (rest.size) {
+    // A label with a wanted point comes first, then the label that loses most by waiting.
+    const turns = [...rest].map((item) => {
+      const [first, second] = placesOf(item).sort(byCost);
+      const loss = first ? (second?.cost ?? UNCLEAR * 2) - first.cost * 1.01 : 0;
+      return { item, first, loss };
+    });
+    for (const { item, first } of turns)
+      if (!first || first.cost >= UNCLEAR + (item.nameAt ? AWAY : 0)) rest.delete(item);
+    const wished = turns.filter(({ item }) => rest.has(item) && item.nameAt);
+    const next = (wished.length ? wished : turns)
+      .filter(({ item }) => rest.has(item))
+      .reduce<(typeof turns)[number] | undefined>(
+        (a, b) => (a && a.loss >= b.loss ? a : b),
+        undefined,
+      );
+    if (!next?.first) break;
+    placed.push(next.first);
+    rest.delete(next.item);
   }
   return placed;
 }
@@ -482,7 +533,11 @@ export function scatterView(model: Plot, width: number, height: number): Block {
     ),
   );
   const left = gutter + 1;
-  const marks = model.shapes === false ? new Map<PlotLine, string>() : marksFor(model.lines);
+  const names = model.names ?? "column";
+  const marks =
+    model.shapes === false
+      ? new Map<PlotLine, string>()
+      : marksFor(model.quiet ? model.lines.filter((l) => l.labelOpacity >= DIM) : model.lines);
   const prefix = marks.size ? 2 : 1;
   const longest = Math.max(0, ...model.lines.map((line) => widthOf(clean(line.name))));
   const share = Math.floor(width * LABEL_SHARE);
@@ -490,7 +545,7 @@ export function scatterView(model: Plot, width: number, height: number): Block {
   const titleWidth = widthOf(shortTitle(model.x.title));
   // The column also holds the x title under the labels, when the plot stays wide enough.
   const labelWidth =
-    model.labels && longest && !model.inline
+    model.labels && longest && names !== "beside"
       ? ([Math.max(longest + prefix, titleWidth), longest + prefix]
           .map((size) => Math.min(share, size))
           .find(fitsPlot) ?? 0)
@@ -528,10 +583,7 @@ export function scatterView(model: Plot, width: number, height: number): Block {
       rank: cursor ? 0 : compared ? 1 : line.strong ? 2 : 3,
     };
   });
-  const priority = ({ line }: Entry) => line.priority ?? 0;
-  const chosen = entries.toSorted(
-    (a, b) => a.rank - b.rank || priority(a) - priority(b) || a.order - b.order,
-  );
+  const chosen = entries.toSorted((a, b) => a.rank - b.rank || a.order - b.order);
 
   const grid = Array.from({ length: rows }, () =>
     Array.from({ length: columns + leader }, (): Cell => ({ layer: 0, dots: 0, glyph: "" })),
@@ -569,25 +621,27 @@ export function scatterView(model: Plot, width: number, height: number): Block {
   };
   for (const [i, id] of targets.entries()) {
     const found = target(id);
-    if (!found) continue;
+    if (!found || model.quiet) continue;
     drawCrosshair(grid, at(found.point.x, found.point.y), columns, found.line.color, i === 0);
   }
 
   // Better lines draw last, so they keep a shared cell.
-  for (const { line } of entries.toReversed()) {
+  const drawLine = (line: PlotLine, gray = false) => {
     const dim = line.opacity < DIM;
+    if (dim && model.quiet) return;
     const layer = dim ? LAYER.dimLine : line.strong ? LAYER.strongLine : LAYER.line;
-    const ink: Ink = dim ? (line.opacity < FAINT ? "rule" : "muted") : line.color;
+    const ink: Ink = gray || (dim && line.opacity < FAINT) ? "rule" : dim ? "muted" : line.color;
     const path = line.points.map((point) => at(point.x, point.y));
     drawPath(grid, path, layer, ink, line.deprecated ? DEPRECATED_DASH : undefined);
-  }
+  };
+  for (const { line } of entries.toReversed()) drawLine(line);
   drawPath(
     grid,
     model.frontier.map((point) => at(point.x, point.y)),
     LAYER.frontier,
     "strong",
-    FRONTIER_DASH,
-    true,
+    model.quiet ? undefined : FRONTIER_DASH,
+    !model.quiet,
   );
 
   // The names of bare lines can differ only at their end, where the host is.
@@ -619,10 +673,42 @@ export function scatterView(model: Plot, width: number, height: number): Block {
           : CURSOR
         : layer === LAYER.pinned
           ? PINNED
-          : (mark ?? (line.strong ? "●" : "•"));
+          : (mark ?? (line.strong || names !== "column" ? "●" : "•"));
     const ink: Ink = layer === LAYER.dimPoint ? "muted" : line.color;
     drawGlyph(cell, layer, ink, glyph, picked || line.strong || point.onFrontier);
     if (cell?.layer === layer) cell.owner = point.id;
+  }
+
+  const labelsOf =
+    names !== "column" && model.labels
+      ? callouts(grid, wantedLabels(chosen, model), at, names === "beside")
+      : [];
+  const read = new Set(labelsOf.map((label) => label.family));
+  const unnamed = new Set(
+    model.lines.flatMap(({ family, labelOpacity }) =>
+      labelOpacity < DIM || (names === "beside" && model.labels && !read.has(family))
+        ? [family]
+        : [],
+    ),
+  );
+  // A color and a shape that no name explains would only be noise.
+  if (model.quiet) {
+    const gray = new Set(
+      model.lines.flatMap(({ family, points }) =>
+        unnamed.has(family) ? points.map((point) => point.id) : [],
+      ),
+    );
+    for (const cell of grid.flat())
+      if (cell.owner !== undefined && cell.layer < LAYER.pinned && gray.has(cell.owner))
+        Object.assign(cell, { glyph: "•", ink: "muted" });
+    const [nameless = [], named = []] = [true, false].map((state) =>
+      entries.toReversed().filter(({ line }) => unnamed.has(line.family) === state),
+    );
+    // The lines with a name draw again, so they keep the cells that they share.
+    if (nameless.length) {
+      for (const { line } of nameless) drawLine(line, true);
+      for (const { line } of named) drawLine(line);
+    }
   }
 
   // Crosshair values replace tick labels, the cursor first, while two ticks stay readable.
@@ -658,7 +744,8 @@ export function scatterView(model: Plot, width: number, height: number): Block {
   const axis = rowOfTags(axisTags(xTicks, shown, end));
 
   const hits: Hit[] = [];
-  const yTitle = fitTitle(model.y.title, width - 1) ?? ellipsis(model.y.title, width - 1);
+  const top = model.top?.(unnamed) ?? { title: model.y.title, note: model.note };
+  const yTitle = fitTitle(top.title, width - 1) ?? ellipsis(top.title, width - 1);
   const title: Line = [{ text: ` ${yTitle}`, color: "strong", bold: true }];
   let xTitleRow: Line | undefined;
   /** The x title, when neither the tick row nor its own row takes it. */
@@ -682,9 +769,9 @@ export function scatterView(model: Plot, width: number, height: number): Block {
   // Without a label column the chosen lines name themselves on the first line.
   const named: { part: Part; family: string }[] = [];
   let free = width - lineWidth(title);
-  const note = model.note && free > TITLE_LABEL + 2 ? ellipsis(model.note, free - 2) : undefined;
+  const note = top.note && free > TITLE_LABEL + 2 ? ellipsis(top.note, free - 2) : undefined;
   if (note) free -= widthOf(note) + 2;
-  if (!labelWidth && model.labels && !model.inline)
+  if (!labelWidth && model.labels && names !== "beside")
     for (const entry of chosen) {
       if (entry.rank === 3) break;
       const part = labelPart(entry, marks.size > 0, width);
@@ -708,8 +795,6 @@ export function scatterView(model: Plot, width: number, height: number): Block {
   }
   if (note) title.push({ text: "  " }, { text: note, color: "muted" });
 
-  const labelsOf =
-    model.inline && model.labels ? callouts(grid, wantedLabels(chosen, model, at)) : [];
   const plot = grid.map((cells, y): Line => {
     const tick = yText.get(y) ?? { text: "" };
     const i = placed.indexOf(y);

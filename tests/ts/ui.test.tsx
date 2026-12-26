@@ -210,8 +210,8 @@ test("bestOnly keeps one mode per model and the selected model", () => {
 test("AA uses bars because its price is the same for all modes", () => {
   const output = frame("aa", 80, 24, { state: { view: "chart" } });
   expect(output).toContain("Intelligence ↓   higher is better");
-  expect(output).toMatch(/Claude Opus 5\.5\s+max\s+▪+ 57\.6/);
-  expect(output).toMatch(/JT-35B-Flash\s+▪+▫+ 18\.7/);
+  expect(output).toMatch(/Claude Opus 5\.5\s+max\s+█+ 57\.6/);
+  expect(output).toMatch(/JT-35B-Flash\s+█+▉? +18\.7/);
   expect(
     frame("aa", 80, 24, { state: { view: "chart", sort: "price", ascending: true } }),
   ).toContain("lower is better");
@@ -478,7 +478,7 @@ test("bars of negative ratings start at the lowest value", () => {
       model(`m${i}`, { metrics: { elo, interval: 5, samples: 9, listPrice: null } }),
     );
   const chart = (rows: Row[]) => opened("aa/text-to-image", 80, 24, { rows, view: "chart" }).text;
-  const cells = (line = "") => line.split("▪").length - 1;
+  const cells = (line = "") => line.split("█").length - 1;
   const text = chart(rated([200, 0, -200]));
   const [best = 0, middle = 0, worst] = text.slice(2, 5).map(cells);
   expect(best).toBeGreaterThan(30);
@@ -563,9 +563,10 @@ test("counts, ranks, bars and details agree on the hidden rows", () => {
   expect(shown).not.toContain("Deprecated:");
   expect(view({ showDeprecated: true, selectedId: "c" })).toContain("Deprecated:");
   // The longest bar is the best listed row.
-  const bar = (output: string) => (output.match(/Bravo.*/)?.[0].split("▫").length ?? 0) - 1;
-  expect(bar(view({ view: "chart" }, 80))).toBe(0);
-  expect(bar(view({ view: "chart", showDeprecated: true }, 80))).toBeGreaterThan(0);
+  const bar = (output: string) => (output.match(/Bravo.*/)?.[0].split("█").length ?? 0) - 1;
+  expect(bar(view({ view: "chart" }, 80))).toBeGreaterThan(
+    bar(view({ view: "chart", showDeprecated: true }, 80)),
+  );
   expect(view({ filter: "retired" })).toContain("x shows 1 deprecated row");
   expect(view({ filter: "retired" })).toContain("x show deprecated");
 });

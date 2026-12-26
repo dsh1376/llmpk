@@ -2,10 +2,10 @@
  * Daily shares as a stacked area or as two lines around an even split, with their axes.
  *
  * The area uses eighth blocks, so a share reads to an eighth of a row. Neighbors often have the
- * same source color and the terminal may show none, so each band carries the key letter of its
- * series and a hairline separates bands of like colors.
+ * same source color and the terminal may show none, so each band carries the name of its series,
+ * or its key letter where the name has no room, and a hairline separates bands of like colors.
  */
-import { widthOf } from "./layout.ts";
+import { ellipsis, widthOf } from "./layout.ts";
 import type { Block, Hit, Line, Part } from "./text.ts";
 import type { Ink } from "./theme.ts";
 
@@ -13,6 +13,7 @@ import type { Ink } from "./theme.ts";
 export interface Layer {
   /** One character that also marks the series in the legend. */
   key: string;
+  name: string;
   ink: Ink;
   /** Color of letters and guides on a fill of `ink`. */
   on: Ink;
@@ -38,6 +39,11 @@ export type ChartKind = "area" | "pair";
 const GUTTER = 5;
 /** Narrower charts give the cells of the gutter to the plot. */
 const GUTTER_MIN_PLOT = 8;
+/** Cells for the last shares at the right of an area, and the plot that they leave at least. */
+const ENDS = 20;
+const ENDS_MIN_PLOT = 25;
+/** A band with less percent on the last day has no share at its end. */
+const END_SHARE = 5;
 const EIGHTHS = "▁▂▃▄▅▆▇█";
 /** Braille dot bits by column and row inside a cell. */
 const DOT_BITS = [
@@ -178,7 +184,35 @@ const letter = (layer: Layer): Part => ({
   bold: true,
 });
 
-/** Key letters along the middle of each band, so that a band is named wherever it is wide. */
+/** The place in a band that holds a whole name and has the most color around it. */
+function nameSpot(
+  columns: (number[] | undefined)[],
+  index: number,
+  size: number,
+  rows: number,
+  guide?: number,
+): { x: number; y: number } | undefined {
+  let best: { x: number; y: number; room: number } | undefined;
+  for (let y = 0; y < rows; y++) {
+    const base = (rows - 1 - y) * 8;
+    for (let x = 1; x + size < columns.length; x++) {
+      let room = Number.POSITIVE_INFINITY;
+      for (let i = x - 1; i <= x + size && room > 0; i++) {
+        const low = columns[i]?.[index - 1] ?? 0;
+        const high = columns[i]?.[index] ?? 0;
+        const inside = i !== guide && low <= base && high >= base + 8;
+        room = inside ? Math.min(room, base + 4 - low, high - base - 4) : 0;
+      }
+      if (room > 0 && room >= (best?.room ?? 0)) best = { x, y, room };
+    }
+  }
+  return best;
+}
+
+/**
+ * The name of each band where it is thickest. A band without room for it has its key letter
+ * along the middle, wherever it is wide.
+ */
 function nameBands(
   grid: Part[][],
   columns: (number[] | undefined)[],
@@ -189,6 +223,19 @@ function nameBands(
   const width = columns.length;
   const spacing = Math.max(16, Math.floor(width / 4));
   for (const [index, layer] of layers.entries()) {
+    const name = [...layer.name];
+    // One character for each cell, which a wide character is not.
+    const spot =
+      name.length > 0 && widthOf(layer.name) === name.length
+        ? nameSpot(columns, index, name.length, rows, guide)
+        : undefined;
+    if (spot) {
+      for (const [i, text] of name.entries()) {
+        const line = grid[spot.y];
+        if (line) line[spot.x + i] = { ...letter(layer), text };
+      }
+      continue;
+    }
     /** Middle row, from the bottom, of the cells that the band fills in a column. */
     const middle = columns.map((tops) => {
       const first = Math.ceil((tops?.[index - 1] ?? 0) / 8);
@@ -259,6 +306,26 @@ function stackedArea(data: ChartData, slots: Slot[], width: number, rows: number
   nameBands(grid, columns, layers, at);
   if (at !== undefined) areaGuide(grid, at, columns[at], layers);
   return grid;
+}
+
+/** "45% Name" at the right end of each band, by row. Bands that share a row keep the lower ones. */
+function endLabels({ layers, observed }: ChartData, rows: number): Map<number, Part> {
+  const last = observed.lastIndexOf(true);
+  const shares = layers.map((layer) => shareOf(layer, last));
+  const tops = bandTops(shares, layers, rows);
+  const labels = new Map<number, Part>();
+  let free = rows;
+  for (const [i, layer] of layers.entries()) {
+    const share = shares[i] ?? 0;
+    if (share < END_SHARE) continue;
+    const middle = rows - 1 - Math.floor(((tops[i - 1] ?? 0) + (tops[i] ?? 0)) / 16);
+    const y = Math.min(middle, free - 1);
+    if (y < 0) continue;
+    free = y;
+    const text = ` ${`${Math.round(share)}%`.padStart(4)} ${layer.name}`;
+    labels.set(y, { text: ellipsis(text, ENDS), color: layer.ink, bold: true });
+  }
+  return labels;
 }
 
 /** Braille dot row of a share. A row of cells is four dots high. */
@@ -446,7 +513,8 @@ function dayHits(slots: Slot[], left: number, rows: number): Hit[] {
 export function shareChart(kind: ChartKind, data: ChartData, width: number, height: number): Block {
   if (width < 1 || height < 1) return { lines: [], hits: [] };
   const gutter = width >= GUTTER + GUTTER_MIN_PLOT ? GUTTER : 0;
-  const columns = width - gutter;
+  const ends = kind === "area" && width - gutter - ENDS >= ENDS_MIN_PLOT ? ENDS : 0;
+  const columns = width - gutter - ends;
   const axis = height > 1 ? 1 : 0;
   let rows = height - axis;
   // The even line of a pair runs through the middle of a row only when the row count is odd.
@@ -454,9 +522,14 @@ export function shareChart(kind: ChartKind, data: ChartData, width: number, heig
   const slots = slotsOf(data, columns);
   const grid = (kind === "pair" ? pairLines : stackedArea)(data, slots, columns, rows);
   const ticks = shareTicks(kind, rows);
+  const labels = ends ? endLabels(data, rows) : new Map<number, Part>();
   const margin: Part = { text: " ".repeat(gutter) };
   const lines = grid.map(
-    (cells, y): Line => [...(gutter ? [ticks.get(y) ?? margin] : []), ...runs(cells)],
+    (cells, y): Line => [
+      ...(gutter ? [ticks.get(y) ?? margin] : []),
+      ...runs(cells),
+      ...[labels.get(y) ?? []].flat(),
+    ],
   );
   if (axis) lines.push([margin, ...dateLine(data, slots, columns)]);
   while (lines.length < height) lines.push([]);

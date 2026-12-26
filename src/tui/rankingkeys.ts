@@ -10,6 +10,7 @@ import {
   flipScale,
   metricsOf,
   nextViewOf,
+  openView,
   stepAxis,
   stepBreakdown,
   stepSlice,
@@ -36,7 +37,7 @@ export function rankingKey(board: Board, state: BoardState, key: string): KeyRes
   switch (key) {
     case "m":
     case "M":
-      return { state: { ...state, view: nextViewOf(board, state, key === "m" ? 1 : -1) } };
+      return { state: openView(board, state, nextViewOf(board, state, key === "m" ? 1 : -1)) };
     case "v": {
       const best = nextBest(board, state);
       return best || state.bestOnly || state.bestCreators ? { state: setBest(state, best) } : {};

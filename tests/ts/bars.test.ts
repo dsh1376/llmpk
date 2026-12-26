@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { Bar, BarGroup, BarModel, Shade } from "../../src/slop/types.ts";
 import { barView } from "../../src/tui/bars.ts";
 import { widthOf } from "../../src/tui/layout.ts";
-import type { Block, Part } from "../../src/tui/text.ts";
+import type { Block } from "../../src/tui/text.ts";
 
 const red: Shade = { dark: "#ff0000", light: "#aa0000" };
 const green: Shade = { dark: "#00ff00", light: "#007700" };
@@ -47,13 +47,6 @@ const many = Array.from({ length: 6 }, (_, i) =>
 );
 
 const textOf = (block: Block) => block.lines.map((row) => row.map((part) => part.text).join(""));
-/** One entry per terminal cell. A wide character fills two. */
-const cellsOf = (row: Part[]) =>
-  row.flatMap((part) =>
-    [...part.text].flatMap((char) =>
-      Array.from({ length: Bun.stringWidth(char) }, () => ({ ...part, char })),
-    ),
-  );
 const rowWith = (block: Block, text: string) =>
   textOf(block).findIndex((row) => row.includes(text));
 const at = (block: Block, y: number, text: string) => {
@@ -66,7 +59,8 @@ const point = (family: string, effort: string) => ({ type: "point", id: `${famil
 const familyOf = (family: string) => ({ type: "family", family });
 /** Cells of block shades in a row. */
 const barCells = (row = "") => row.match(/[▒▓█]+/)?.[0].length ?? 0;
-const barRows = (block: Block) => textOf(block).filter((row) => barCells(row));
+/** Rows of one bar each, whose value follows the bar. The bar of a model row ends its row. */
+const barRows = (block: Block) => textOf(block).filter((row) => /[▒▓█] \S/.test(row));
 const scrollbar = (block: Block) =>
   block.lines
     .slice(1)
@@ -236,7 +230,7 @@ describe("one row per model", () => {
     expect(barRows(barView(model, 100, 31))).toHaveLength(30);
     const names = textOf(table).flatMap((row) => row.match(/Model \d/g) ?? []);
     expect(names).toEqual(many.map((item) => item.name));
-    expect(textOf(table).join("")).not.toMatch(/[▒▓█]/);
+    expect(barRows(table)).toEqual([]);
     expect(scrollbar(table)).not.toContain("┃");
   });
 
@@ -247,29 +241,40 @@ describe("one row per model", () => {
     // A model without an effort shows a dash there.
     expect(textOf(columns)[2]).toMatch(/Beta +200 +400 +600 +- +-/);
     const range = barView(chart([alpha, beta]), 50, 3);
-    expect(textOf(range)[1]).toContain("100–800");
-    expect(textOf(range)[2]).toContain("200–600");
+    expect(textOf(range)[1]).toContain("100 → 800");
+    expect(textOf(range)[2]).toContain("200 → 600");
     // Long names leave no room for a range.
     const named = [alpha, beta].map((item) => ({ ...item, name: `${item.name} preview` }));
+    const long = [alpha, beta].map((item) => ({ ...item, name: `Gemini 4 ${item.name}` }));
+    expect(textOf(barView(chart(long), 70, 3))[0]).toContain("output tokens, low → high");
     const largest = barView(chart(named), 30, 3);
-    expect(textOf(largest).join("")).not.toContain("–");
+    expect(textOf(largest).join("")).not.toContain("→");
     expect(textOf(largest)[1]).toContain(" 800 ");
     expect(textOf(largest)[2]).toContain(" 600 ");
   });
 
-  test("places each effort by its value over the largest value", () => {
-    const even = barView(chart([group("Even", [200, 400, 600, 800])]), 80, 4);
-    const row = textOf(even)[1] ?? "";
-    const track = row.slice(row.lastIndexOf("800") + 3);
-    const [low = 0, medium = 0, high = 0, extra = 0] = ["L", "M", "H", "X"].map((effort) =>
-      track.indexOf(effort),
-    );
-    expect(medium - low).toBeGreaterThan(5);
-    expect(Math.abs(high - medium - (medium - low))).toBeLessThanOrEqual(1);
-    expect(Math.abs(extra - high - (medium - low))).toBeLessThanOrEqual(1);
-    expect(track.slice(low, extra)).toContain("─");
-    // The largest value of the chart, 800, is the last cell. The high end is 1000.
-    expect(row.lastIndexOf("X")).toBe(79);
+  test("draws a bar to the lowest value and a lighter one on to the highest", () => {
+    const view = barView(chart([alpha, beta, group("One", [400])]), 100, 4);
+    const tracks = textOf(view)
+      .slice(1)
+      .map(
+        (row) =>
+          /(█+)(▒*)/
+            .exec(row)
+            ?.slice(1)
+            .map((run) => run.length) ?? [],
+      );
+    const [[low = 0, rest = 0] = [], [betaLow = 0, betaRest = 0] = [], one = []] = tracks;
+    // Alpha runs from 100 to 800, which is the largest value of the chart and ends the track.
+    const cells = low + rest;
+    expect(cells).toBeGreaterThan(40);
+    expect(Math.abs(low - cells / 8)).toBeLessThan(2);
+    expect(Math.abs(betaLow - cells / 4)).toBeLessThan(2);
+    expect(Math.abs(betaLow + betaRest - (cells * 3) / 4)).toBeLessThan(2);
+    expect(one).toEqual([one[0] as number, 0]);
+    expect(widthOf(textOf(view)[1] ?? "")).toBe(100);
+    const inks = view.lines[1]?.filter((part) => /[█▒]/.test(part.text)).map((part) => part.color);
+    expect(inks).toEqual([red, red]);
   });
 
   test("labels the end of the axis with the largest value", () => {
@@ -286,27 +291,27 @@ describe("one row per model", () => {
     expect(Math.abs(header.indexOf("400") + 1 - (start + full / 2))).toBeLessThanOrEqual(2);
   });
 
-  test("selects points by value or mark, and families by name", () => {
+  test("selects points by value or bar, and families by name", () => {
     const view = barView(chart([alpha, beta]), 100, 3);
     expect(click(view, at(view, 1, "Alpha"), 1)).toEqual(familyOf("Alpha"));
     expect(click(view, at(view, 1, "300"), 1)).toEqual(point("Alpha", "high"));
     expect(click(view, at(view, 2, "400"), 2)).toEqual(point("Beta", "medium"));
-    const marks = cellsOf(view.lines[1] ?? []).flatMap((cell, x) =>
-      x > 45 && /[LMHX]/.test(cell.char) ? [{ x, effort: cell.char }] : [],
-    );
-    expect(marks.map((mark) => mark.effort)).toEqual(["L", "M", "H", "X", "M"]);
+    // A click on the bar selects the effort whose value is nearest.
+    const start = (textOf(view)[1] ?? "").indexOf("█");
+    const last = widthOf((textOf(view)[1] ?? "").trimEnd()) - 1;
     for (const [i, [effort]] of EFFORTS.entries()) {
-      const { x } = marks[i] ?? { x: -1 };
+      const value = alpha.bars[i]?.value ?? 0;
+      const x = start + Math.round((value / 800) * (last - start));
       expect(click(view, x, 1)).toEqual(point("Alpha", effort));
-      expect(click(view, x - 1, 1)).toEqual(point("Alpha", effort));
     }
+    expect(click(view, start, 1)).toEqual(point("Alpha", "low"));
     const range = barView(chart([alpha, beta]), 50, 3);
-    expect(click(range, at(range, 1, "100–800"), 1)).toBeUndefined();
+    expect(click(range, at(range, 1, "100 → 800"), 1)).toBeUndefined();
   });
 
   test("gives the opened bars their own axis, up to the high end", () => {
     const view = barView(chart(many, { cursor: "Model 3-high" }), 80, 20);
-    const first = textOf(view).findIndex((row) => barCells(row));
+    const first = textOf(view).indexOf(barRows(view)[0] ?? "");
     const axis = textOf(view)[first - 1] ?? "";
     for (const [offset, value] of [
       [1, 200],
@@ -371,7 +376,6 @@ describe("cursor and pin", () => {
     const track = row.slice(row.lastIndexOf("800") + 3);
     expect(track).toContain("✚");
     expect(track).toContain("◆");
-    expect(track).not.toContain("M─");
     expect(track.indexOf("✚")).toBeLessThan(track.indexOf("◆"));
     const marked = view.lines[1]?.filter((part) => /[✚◆]/.test(part.text) && part.color === red);
     expect(marked?.every((part) => part.bold)).toBe(true);

@@ -4,7 +4,7 @@
  */
 import type { BalanceModel, RankRow, ShareModel, UsageModel } from "../slop/types.ts";
 import { type ChartKind, type Layer, shareChart } from "./areachart.ts";
-import { EMPTY_SQUARE, ellipsis, fit, meterCells, SQUARE, widthOf, wrap } from "./layout.ts";
+import { ellipsis, fit, meterCells, widthOf, wrap } from "./layout.ts";
 import { windowStart } from "./state.ts";
 import {
   type Block,
@@ -23,9 +23,9 @@ import type { Ink } from "./theme.ts";
 const KEYS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
 /** From this width the ranking stands beside the chart. */
 const SIDE_WIDTH = 100;
-const PANEL_MIN = 46;
+const PANEL_MIN = 44;
 const PANEL_MAX = 66;
-const PANEL_SHARE = 0.42;
+const PANEL_SHARE = 0.3;
 /** Two plot rows and the axis. */
 const CHART_MIN = 3;
 /** Above this a stacked chart gives its lines to the ranking and the stats. */
@@ -91,6 +91,7 @@ function chart(
     const dim = dimmed(choice, series.id);
     return {
       key: KEYS[i] ?? "•",
+      name: series.name,
       ink: dim ? "rule" : series.color,
       on: dim ? "text" : "onTab",
       shares: series.shares,
@@ -375,8 +376,10 @@ function ranking(
       ...(size.bar
         ? [
             { text: " " },
-            { text: SQUARE.repeat(filled), color: dim ? ("rule" as const) : row.color },
-            { text: EMPTY_SQUARE.repeat(size.bar - filled), color: "rule" as const },
+            {
+              text: "█".repeat(filled).padEnd(size.bar),
+              color: dim ? ("rule" as const) : row.color,
+            },
           ]
         : []),
       ...value(row.perTurn, size.turn, { color: dim ? "muted" : "text" }),

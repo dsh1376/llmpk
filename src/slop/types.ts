@@ -164,7 +164,7 @@ export interface UsageOptions {
   metric: UsageMetric;
   /** Harness ids of the Models and Harnesses charts. */
   selected: string[];
-  /** Every model instead of the top 8. */
+  /** Every model instead of the largest. */
   allModels: boolean;
 }
 export interface UsageEmphasis {
